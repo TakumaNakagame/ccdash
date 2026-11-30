@@ -429,8 +429,14 @@ These let you scale ccdash's reach down to "observation only":
 - **Hub connection** — when off, the collector does not connect to the
   hub joined via `ccdash hub join` (see §15), so the web portal can't
   reach this machine.
+- **File viewer** — how far the portal's file pane (§15 "Opening files
+  beside the chat") reaches into a session's working directory: `all`
+  (default: the tree on the local portal and through the hub), `local`
+  (the tree on the local portal only; through the hub just the files
+  `open_file` showed) or `off`.
 
-The **Apply secure preset** action flips all five to off in one shot.
+The **Apply secure preset** action turns the five above off and sets the
+File viewer to `off` in one shot.
 
 ### Layout
 
@@ -809,6 +815,18 @@ Claude Code keeps one login per machine. When it expires, that machine's session
 3. Paste the code it shows and press **Send**. The account now signed in is shown.
 
 Every session on that machine works again. Sessions ccdash runs are told to go on; the others become "Logged in again: send the next prompt". The banner also shows 3 days before the login's time limit. To do it earlier, the key button on the machine's row (home) or above its session list opens the same dialog, with the current login's expiry. It needs **Attach** on for that machine. The URL and the code are never stored.
+
+### Opening files beside the chat
+
+**ファイル / Files** in the chat's bar opens a pane on the right (full screen on a phone) with the session's working directory as a tree and the file you pick: Markdown rendered, code and text with line numbers, images inline, HTML in a sandboxed frame. While it is open the file is re-read every few seconds, so a draft Claude keeps rewriting updates in place. **Insert path** puts the file's path in the chat's message box.
+
+Claude can open one too: ccdash's MCP tool `open_file` shows a file in that pane ("write the draft, then show it with open_file").
+
+- Where: its own chat (`target: self`, the default) or its parent's — the orchestrator that started it (`target: parent`)
+- Jump: `line` (line number) / `heading` (a Markdown heading's text)
+- If that chat isn't open, it opens the next time it is (for calls in the last 30 minutes). The `open_file` call stays in the chat with an **Open** button.
+
+Only the session's working directory is readable. Paths that leave it (`..`, symlinks), secrets (`.env`, keys such as `*.pem` / `id_rsa`, `.aws` `.ssh` `.claude-ent`, terraform state …), text over 2 MB and images over 10 MB are refused. A session whose working directory is the home directory itself gets no tree, only the files `open_file` showed. The collector of the machine that holds the files reads them; the hub only relays and keeps nothing. To keep the tree off the hub, set that machine's **File viewer** to `local`.
 
 ### Local portal (`ccdash web`)
 
