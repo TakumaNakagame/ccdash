@@ -1186,3 +1186,39 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #resta
 .brief-text { margin: 4px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--sans); font-size: var(--fs-sm); line-height: 1.6; max-height: 40vh; overflow-y: auto; }
 .brief-notes { margin-top: 6px; }
 .brief-notes > summary { cursor: pointer; font-size: var(--fs-xs); color: var(--muted); }
+
+/* ---- the file pane (docs/decisions/0012-file-viewer.md): #side with a tree ---- */
+.viewer.fv { display: flex; flex-direction: column; }
+.fv-main { flex: 1; min-height: 0; display: flex; position: relative; }
+.fv-tree { width: 240px; flex: none; overflow: auto; border-right: 1px solid var(--line); font-size: var(--fs-sm); padding: 6px 0 24px; }
+.fv-tree[hidden] { display: none; }
+.fv-tree ul { list-style: none; margin: 0; padding: 0 0 0 12px; }
+.fv-tree > ul { padding-left: 4px; }
+.fv-tree ul[hidden] { display: none; }
+.fv-row { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; padding: 3px 8px; border: 0; background: none; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); white-space: nowrap; }
+.fv-row .grow { overflow: hidden; text-overflow: ellipsis; }
+.fv-row .muted { font-size: var(--fs-xs); flex: none; }
+.fv-row:hover { background: var(--chip); }
+.fv-row.cur { background: var(--chip); font-weight: 600; }
+.fv-row.denied { color: var(--muted); cursor: not-allowed; opacity: .6; }
+.fv-row.denied:hover { background: none; }
+.fv-row .ic { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.fv-msg { padding: 4px 10px; }
+.fv-body { min-width: 0; position: relative; }
+.fv-body .empty { padding: 28px 20px; }
+.fv-detail { display: block; margin-top: 6px; font-family: var(--mono); }
+.fv-flash { color: var(--accent); font-size: var(--fs-xs); font-weight: 400; }
+.fv-code { display: flex; position: relative; min-width: max-content; font-family: var(--mono); font-size: 12.5px; line-height: 20px; }
+.fv-code pre { margin: 0; line-height: 20px; white-space: pre; tab-size: 4; }
+.fv-gutter { padding: 12px 10px 12px 12px; text-align: right; color: var(--muted); user-select: none; border-right: 1px solid var(--line); flex: none; }
+.fv-src { padding: 12px 16px; flex: 1; }
+.fv-hl { position: absolute; left: 0; right: 0; height: 20px; background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
+.fv-img { padding: 16px; text-align: center; }
+.fv-img img { max-width: 100%; height: auto; }
+.fv-card { padding: 20px; }
+.doc .fv-target { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+@media (max-width: 767px) {
+  .fv-tree { position: absolute; z-index: 2; inset: 0 auto 0 0; width: min(85vw, 320px); background: var(--panel); box-shadow: 12px 0 32px rgb(0 0 0 / .12); }
+}
+@media (pointer: coarse) { .fv-row { min-height: 40px; } }

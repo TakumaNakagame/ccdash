@@ -69,7 +69,9 @@ func New(st store.Store, version string, readOnly bool) *Server {
 func (s *Server) tools() []map[string]any {
 	// set_status touches only the caller's own session, so --read-only
 	// keeps it: the status rule holds in every session.
-	out := append(append(append([]map[string]any{}, readTools...), taskReadTools...), statusTool)
+	// open_file likewise only points the caller's own (or its parent's)
+	// chat at one of the caller's files; it reads nothing back.
+	out := append(append(append([]map[string]any{}, readTools...), taskReadTools...), statusTool, openFileTool)
 	if s.readOnly {
 		return out
 	}
@@ -87,6 +89,21 @@ var statusTool = map[string]any{
 		"note":    map[string]any{"type": "string", "description": "one short line: what you need from the operator, or what you report"},
 		"session": map[string]any{"type": "string", "description": "only if the call fails to find your session: your session id"},
 	}, "status", "note"),
+	"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true},
+}
+
+var openFileTool = map[string]any{
+	"name": "open_file",
+	"description": "Show a file from your working directory in ccdash's file pane, beside the chat in the portal — use it instead of printing a draft or report in full, " +
+		"e.g. right after writing reports/x.md. target self (default) = your own chat; parent = the chat of the session that started you (your orchestrator), " +
+		"when what you wrote is for it to read. Pick by who should look. path is relative to your cwd (or absolute under it); line / heading jump there. " +
+		"Files outside your cwd, secrets (.env, keys, ~/.aws …) and big files (> 2 MB text, 10 MB image) are refused. The operator sees it the next time that chat is open.",
+	"inputSchema": required(map[string]any{
+		"path":    map[string]any{"type": "string", "description": "file to show, relative to your working directory"},
+		"line":    map[string]any{"type": "integer", "description": "1-based line to jump to (code / text)"},
+		"heading": map[string]any{"type": "string", "description": "Markdown heading to jump to (its text)"},
+		"target":  map[string]any{"type": "string", "enum": []string{model.ViewSelf, model.ViewParent}, "description": "whose chat shows it: self (default) or parent"},
+	}, "path"),
 	"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true},
 }
 
@@ -544,6 +561,10 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 		Plain           bool     `json:"plain"`
 		Direct          bool     `json:"direct"`
 		Text            string   `json:"text"`
+		Path            string   `json:"path"`
+		Line            int      `json:"line"`
+		Heading         string   `json:"heading"`
+		Target          string   `json:"target"`
 	}
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &args); err != nil {
@@ -562,6 +583,8 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 	switch name {
 	case "set_status":
 		v, err = s.setStatus(ctx, args.Status, args.Note, args.Session)
+	case "open_file":
+		v, err = s.openFile(ctx, store.FileViewRequest{Path: args.Path, Line: args.Line, Heading: args.Heading, Target: args.Target})
 	case "start_session":
 		v, err = s.startSession(ctx, args.Host, args.Cwd, args.Project, args.Prompt, args.PermissionMode, args.Model, args.Effort, args.Plain, args.Direct)
 	case "stop_session":

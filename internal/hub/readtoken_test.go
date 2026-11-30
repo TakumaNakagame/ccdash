@@ -167,6 +167,8 @@ func TestReadTokenForbiddenRoutes(t *testing.T) {
 		{"POST", "/api/push/test"},
 		{"POST", "/api/push/subscribe"},
 		{"GET", "/api/d/dev1/ws/pty/k"},
+		{"GET", "/api/d/dev1/hub/fs/list"},
+		{"GET", "/api/d/dev1/hub/fs/read"},
 		{"GET", "/api/d/dev1/pty"},
 		{"POST", "/api/d/dev1/pty/start"},
 		{"GET", "/api/d/dev1/api/approvals"},

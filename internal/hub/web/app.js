@@ -3385,6 +3385,280 @@ function fmtSize(n) {
   return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + " " + u[i];
 }
 
+// ---- the file pane (docs/decisions/0012-file-viewer.md) ----
+
+// openFilePane shows a session's files beside the chat — in the preview
+// sidebar's place (#side; a full-screen sheet on a phone): a tree of the
+// session's working directory and one file, Markdown rendered (marked +
+// DOMPurify), code and text with line numbers, images inline, HTML in a
+// sandboxed frame, anything else as a download card. Everything is read
+// from the device that holds the session (/hub/fs/list, /hub/fs/read),
+// which applies every limit (cwd only, no secrets, size caps); while the
+// pane is visible the open file is re-read with If-Modified-Since (304 =
+// unchanged), so a draft being written updates in place. One pane at a
+// time; opening another session's file replaces it.
+let filePaneCur = null;
+const fvTreeKey = "ccdash.fvTree";
+// open_file calls this browser has shown ("<dev>\t<sid>" → at, ms); one
+// older than VIEW_FRESH_MS no longer opens by itself (the chat's card does).
+const viewSeenKey = "ccdash.viewSeen";
+const VIEW_FRESH_MS = 30 * 60 * 1000;
+function openFilePane(devId, sid, opts = {}) {
+  if (filePaneCur && filePaneCur.dev === devId && filePaneCur.sid === sid && filePaneCur.alive()) {
+    if (opts.owner) filePaneCur.owner = opts.owner;
+    if (opts.path) filePaneCur.show(opts.path, opts);
+    else filePaneCur.setTree(true);
+    return filePaneCur;
+  }
+  filePaneCur?.close();
+  filePaneCur = filePane(devId, sid, opts);
+  return filePaneCur;
+}
+
+function fvJoin(dir, href) {
+  const out = [];
+  for (const part of ((href.startsWith("/") ? "" : dir + "/") + href).split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") { if (!out.length) return null; out.pop(); } else out.push(part);
+  }
+  return out.join("/");
+}
+
+function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", owner = null, insert = null } = {}) {
+  const enc = encodeURIComponent;
+  const base = `/api/d/${devId}/hub/fs/`;
+  const readURL = (p, extra = "") => `${base}read?session=${enc(sid)}&path=${enc(p)}${extra}`;
+  const wide = matchMedia("(min-width: 768px)").matches;
+  let cur = "", lastMod = "", kind = "", closed = false, timer = 0, jump = null;
+  const nameEl = h("b", {}, T("ファイル"));
+  const pathEl = h("span", { class: "muted small mono" });
+  const fromEl = h("span", { class: "muted small", hidden: true });
+  const flashEl = h("span", { class: "fv-flash", hidden: true, "aria-live": "polite" });
+  const treeBtn = h("button", { type: "button", class: "btn small icon", title: T("ツリーを表示 / 隠す"), "aria-label": T("ツリーを表示 / 隠す"), onclick: () => setTree(treeEl.hidden) }, icon("tree"));
+  const insertBtn = insert ? h("button", { type: "button", class: "btn small", hidden: true, title: T("このファイルのパスをチャットの入力欄に入れる"), onclick: () => cur && insert(cur) }, T("パスを入力")) : null;
+  const dlBtn = h("a", { class: "btn small icon", hidden: true, title: T("ダウンロード"), "aria-label": T("ダウンロード") }, icon("download"));
+  const bar = h("div", { class: "viewer-bar" },
+    h("button", { type: "button", class: "btn small icon", "aria-label": T("閉じる"), title: T("閉じる"), onclick: () => api.close() }, icon("x")),
+    h("div", { class: "grow viewer-title" }, h("span", {}, nameEl, " ", flashEl), pathEl, fromEl),
+    treeBtn, insertBtn, dlBtn);
+  const treeEl = h("nav", { class: "fv-tree", "aria-label": T("ファイルのツリー") });
+  const content = h("div", { class: "viewer-body fv-body" }, h("div", { class: "empty" }, T("左のツリーからファイルを選んでください")));
+  const main = h("div", { class: "fv-main" }, treeEl, content);
+  let box, dlg = null;
+  if (wide) {
+    document.querySelector("#side")?.remove();
+    box = h("aside", { id: "side", class: "viewer side fv", "aria-label": T("ファイル") }, bar, main);
+    document.body.append(box);
+    document.body.classList.add("side-open");
+  } else {
+    box = dlg = h("dialog", { class: "viewer fv" }, bar, main);
+    dlg.addEventListener("close", () => api.close());
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  // ---- tree ----
+  const buttons = new Map(); // path → its tree button
+  const fileIcon = (name) => icon(/\.(png|jpe?g|gif|webp|avif)$/i.test(name) ? "image" : /\.(md|markdown|txt)$/i.test(name) ? "note" : "file");
+  async function loadDir(dir, ul) {
+    ul.replaceChildren(h("li", { class: "muted small fv-msg" }, T("読み込み中…")));
+    let j;
+    try {
+      j = await dev(devId).get(`/hub/fs/list?session=${enc(sid)}&dir=${enc(dir)}`);
+    } catch (e) {
+      ul.replaceChildren(h("li", { class: "muted small fv-msg" }, fvError(e.status, e.message)));
+      return;
+    }
+    if (!dir) treeEl.dataset.cwd = j.cwd || "";
+    const rows = (j.entries || []).map((e) => {
+      const li = h("li");
+      const b = h("button", { type: "button", class: "fv-row" + (e.denied ? " denied" : ""), title: e.denied ? T("開けません: ") + e.denied : e.path,
+        "aria-disabled": e.denied ? "true" : null },
+        e.dir ? icon("folder") : fileIcon(e.name), h("span", { class: "grow" }, e.name), e.dir || !e.size ? null : h("span", { class: "muted" }, fmtSize(e.size)));
+      li.append(b);
+      if (e.denied) return li;
+      if (e.dir) {
+        const sub = h("ul", { hidden: true });
+        li.append(sub);
+        b.addEventListener("click", () => {
+          sub.hidden = !sub.hidden;
+          b.classList.toggle("open", !sub.hidden);
+          if (!sub.hidden && !sub.dataset.loaded) { sub.dataset.loaded = "1"; loadDir(e.path, sub); }
+        });
+      } else {
+        buttons.set(e.path, b);
+        b.classList.toggle("cur", e.path === cur);
+        b.addEventListener("click", () => { show(e.path); if (!wide) setTree(false); });
+      }
+      return li;
+    });
+    if (j.more) rows.push(h("li", { class: "muted small fv-msg" }, T("多すぎるため一部だけ表示しています")));
+    if (!rows.length) rows.push(h("li", { class: "muted small fv-msg" }, T("空のフォルダです")));
+    ul.replaceChildren(...rows);
+  }
+  const rootUl = h("ul");
+  treeEl.append(rootUl);
+  let treeLoaded = false;
+  function setTree(on) {
+    treeEl.hidden = !on;
+    treeBtn.classList.toggle("on", on);
+    if (wide) try { localStorage.setItem(fvTreeKey, on ? "1" : "0"); } catch {}
+    if (on && !treeLoaded) { treeLoaded = true; loadDir("", rootUl); }
+  }
+  let treePref = true;
+  try { treePref = localStorage.getItem(fvTreeKey) !== "0"; } catch {}
+  setTree(!path || (wide && treePref));
+
+  // ---- one file ----
+  async function fetchFile(p, ims) {
+    const r = await fetch(readURL(p), { credentials: "same-origin", headers: ims ? { "If-Modified-Since": ims } : {} });
+    if (r.status === 401) { startLogin(); throw new Error(T("ログインが必要です")); }
+    return r;
+  }
+  function render(p, r, text) {
+    const name = p.split("/").pop();
+    kind = r.headers.get("X-File-Kind") || "text";
+    if (kind === "md") {
+      const doc = h("article", { class: "doc" });
+      doc.innerHTML = DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: false }));
+      const dir = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+      for (const a of doc.querySelectorAll("a[href]")) {
+        const href = a.getAttribute("href");
+        if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//")) { a.target = "_blank"; a.rel = "noopener noreferrer"; continue; }
+        if (href.startsWith("#")) continue;
+        let to = null;
+        try { to = fvJoin(dir, decodeURIComponent(href.split("#")[0])); } catch {}
+        if (to == null) continue;
+        a.addEventListener("click", (e) => { e.preventDefault(); show(to); });
+      }
+      for (const img of doc.querySelectorAll("img[src]")) {
+        const src = img.getAttribute("src");
+        if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) continue;
+        let to = null;
+        try { to = fvJoin(dir, decodeURIComponent(src)); } catch {}
+        if (to != null) img.src = readURL(to);
+      }
+      doc.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach((el, i) => { el.id = "fv-h-" + i; });
+      return doc;
+    }
+    if (kind === "html") return h("iframe", { class: "viewer-frame", sandbox: "allow-scripts allow-popups", srcdoc: text, title: name });
+    if (kind === "image") return h("div", { class: "fv-img" }, h("img", { src: readURL(p) + "&t=" + enc(lastMod), alt: name }));
+    if (kind === "binary") {
+      return h("div", { class: "sent fv-card" }, h("a", { class: "sent-file", href: readURL(p, "&download=1"), download: name },
+        icon("file"), h("span", { class: "grow" }, h("b", {}, name), h("span", { class: "muted small" }, T("この形式は表示できません。ダウンロードして開いてください"))), icon("download")));
+    }
+    const lines = text.split("\n");
+    if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+    return h("div", { class: "fv-code" },
+      h("pre", { class: "fv-gutter", "aria-hidden": "true" }, lines.map((_, i) => i + 1).join("\n")),
+      h("pre", { class: "fv-src" }, lines.join("\n")));
+  }
+  function doJump() {
+    if (!jump) return;
+    const { line: ln, heading: hd } = jump;
+    jump = null;
+    content.querySelector(".fv-hl")?.remove();
+    content.querySelector(".fv-target")?.classList.remove("fv-target");
+    if (ln && kind !== "md") {
+      const code = content.querySelector(".fv-code");
+      if (!code) return;
+      const lh = parseFloat(getComputedStyle(code).lineHeight) || 20;
+      const top = 12 + (ln - 1) * lh;
+      code.append(h("div", { class: "fv-hl", style: `top:${top}px` }));
+      content.scrollTop = Math.max(0, top - content.clientHeight / 3);
+      return;
+    }
+    if (hd && kind === "md") {
+      const want = hd.trim().toLowerCase();
+      const hs = [...content.querySelectorAll(".doc h1, .doc h2, .doc h3, .doc h4, .doc h5, .doc h6")];
+      const txt = (el) => el.textContent.trim().toLowerCase();
+      const el = hs.find((x) => txt(x) === want) || hs.find((x) => txt(x).startsWith(want)) || hs.find((x) => txt(x).includes(want));
+      if (el) { el.classList.add("fv-target"); content.scrollTop = Math.max(0, el.offsetTop - 16); }
+    }
+  }
+  async function show(p, o = {}) {
+    cur = p;
+    lastMod = "";
+    jump = (o.line || o.heading) ? { line: o.line || 0, heading: o.heading || "" } : null;
+    nameEl.textContent = p.split("/").pop();
+    pathEl.textContent = p;
+    fromEl.textContent = o.from || "";
+    fromEl.hidden = !o.from;
+    for (const [k, b] of buttons) b.classList.toggle("cur", k === p);
+    if (insertBtn) insertBtn.hidden = false;
+    dlBtn.hidden = false;
+    dlBtn.href = readURL(p, "&download=1");
+    dlBtn.download = p.split("/").pop();
+    content.replaceChildren(h("div", { class: "muted fv-msg" }, T("読み込み中…")));
+    content.scrollTop = 0;
+    try {
+      const r = await fetchFile(p);
+      if (cur !== p) return;
+      if (!r.ok) throw Object.assign(new Error((await r.text()).trim() || r.statusText), { status: r.status });
+      lastMod = r.headers.get("Last-Modified") || "";
+      const k = r.headers.get("X-File-Kind");
+      if (k === "md") await Promise.all([loadScript("vendor/marked@12.0.2/marked.min.js"), loadScript("vendor/dompurify@3.4.16/purify.min.js")]);
+      const text = k === "image" || k === "binary" ? "" : await r.text();
+      if (cur !== p) return;
+      content.replaceChildren(render(p, r, text));
+      requestAnimationFrame(doJump);
+    } catch (e) {
+      if (cur !== p) return;
+      kind = "";
+      content.replaceChildren(h("div", { class: "empty" }, fvError(e.status, e.message)));
+    }
+  }
+  // Re-read the open file while the pane is visible: 304 when unchanged;
+  // a change redraws it where the reader was.
+  async function refresh() {
+    if (!closed && !box.isConnected) { api.close(); return; } // another preview took #side
+    if (closed || !cur || !lastMod || document.hidden || !kind) return;
+    const p = cur;
+    let r;
+    try { r = await fetchFile(p, lastMod); } catch { return; }
+    if (r.status !== 200 || cur !== p) return;
+    lastMod = r.headers.get("Last-Modified") || lastMod;
+    const k = r.headers.get("X-File-Kind");
+    const text = k === "image" || k === "binary" ? "" : await r.text();
+    if (cur !== p || closed) return;
+    const top = content.scrollTop;
+    content.replaceChildren(render(p, r, text));
+    content.scrollTop = top;
+    flashEl.textContent = T("更新されました");
+    flashEl.hidden = false;
+    clearTimeout(flashEl._t);
+    flashEl._t = setTimeout(() => { flashEl.hidden = true; }, 2500);
+  }
+  timer = setInterval(refresh, me?.local ? 2000 : 3000);
+
+  const api = {
+    dev: devId, sid, owner,
+    alive: () => !closed && box.isConnected,
+    show,
+    setTree,
+    close() {
+      if (closed) return;
+      closed = true;
+      clearInterval(timer);
+      if (dlg) { if (dlg.open) dlg.close(); dlg.remove(); }
+      else if (box.isConnected) { box.remove(); document.body.classList.remove("side-open"); }
+      if (filePaneCur === api) filePaneCur = null;
+    },
+  };
+  if (path) show(path, { line, heading, from });
+  return api;
+}
+
+// fvError says why a file or folder can't be shown, from the device's answer.
+function fvError(status, detail) {
+  const why = status === 403 ? T("表示できません（作業ディレクトリの外か、秘密情報を含む可能性のあるファイルです。または、この端末の設定でファイル表示が OFF です）")
+    : status === 404 ? T("見つかりません（消えたか、移動されました）")
+    : status === 413 ? T("大きすぎて表示できません（テキストは 2 MB、画像は 10 MB まで）")
+    : status === 502 || status === 503 ? T("端末に接続できません")
+    : T("読み込めませんでした");
+  return h("span", {}, why, detail && status !== 404 ? h("span", { class: "muted small fv-detail" }, detail) : null);
+}
+
 // ---- "! command" lines in Claude's replies ----
 
 // bangCmd returns the command of a one-line "! command" (Claude Code's
@@ -3504,9 +3778,12 @@ function renderItemRaw(it, ctx) {
       // A document Claude wrote (Markdown / HTML report): preview it.
       const fp = it.input?.file_path;
       const doc = /^(Write|Edit|MultiEdit)$/.test(it.name) && fp && previewKind(fp) && ctx?.fileURL?.(fp);
+      // open_file (ccdash mcp): open that file in the file pane again.
+      const shown = /^mcp__ccdash__open_file$/.test(it.name) && it.input?.path && !it.error && ctx?.openFile;
       return h("details", { class: "tool" + (it.error ? " error" : "") },
         h("summary", { title: it.name }, h("span", { class: "tstate" }, state), h("b", {}, toolName(it.name)), " ", h("span", { class: "targ" + (head.said ? " said" : "") }, head.text),
-          doc ? h("button", { type: "button", class: "btn small preview-btn", onclick: (e) => { e.preventDefault(); e.stopPropagation(); previewFile(doc, fp); } }, icon("eye"), T("プレビュー")) : null),
+          doc ? h("button", { type: "button", class: "btn small preview-btn", onclick: (e) => { e.preventDefault(); e.stopPropagation(); previewFile(doc, fp); } }, icon("eye"), T("プレビュー")) : null,
+          shown ? h("button", { type: "button", class: "btn small preview-btn", onclick: (e) => { e.preventDefault(); e.stopPropagation(); ctx.openFile(it.input.path, { line: it.input.line, heading: it.input.heading }); } }, icon("folder"), T("開く")) : null),
         ...body);
     }
   }
@@ -5290,6 +5567,25 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
   } }, T("再起動"));
   let allGroups = [];
   const diffBtn = h("a", { class: "btn small", hidden: true, title: T("変更の差分を見てコメントする") }, T("差分"));
+  // The file pane (0012): this button opens the session's tree; open_file
+  // calls — this session's own (target self) and its children's (target
+  // parent, on any host) — open the file they name (checkViews).
+  const paneOwner = {};
+  const openFiles = (path, o = {}) => {
+    if (!sid && !o.sid) return;
+    openFilePane(o.dev || id, o.sid || sid, { path, line: o.line, heading: o.heading, from: o.from, owner: paneOwner,
+      insert: (o.dev || id) === id && (o.sid || sid) === sid ? insertPath : null });
+  };
+  const insertPath = (p) => {
+    const at = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? at;
+    const pre = at > 0 && !/\s$/.test(input.value.slice(0, at)) ? " " : "";
+    input.setRangeText(pre + p + " ", at, end, "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
+  };
+  const filesBtn = tile ? null : h("button", { class: "btn small", type: "button", hidden: true, title: T("作業ディレクトリのファイルを横に表示"), onclick: () => openFiles("") },
+    icon("folder"), h("span", { class: "hide-sm" }, T("ファイル")));
+  bucket.push(() => { if (filePaneCur?.owner === paneOwner) filePaneCur.close(); });
   let lastUsage = null;
   const menuBtn = h("button", { class: "btn small", title: T("セッションの操作"), onclick: () => session ? sessionMenu(id, session, allGroups, poll) : toast(T("まだセッションが登録されていません")), "aria-label": T("セッションの操作") }, icon("more"));
   const chatHref = () => sid ? `#/d/${id}/s/${encodeURIComponent(sid)}` : `#/d/${id}/p/${encodeURIComponent(ptyKey)}`;
@@ -5310,7 +5606,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
       maxBtn, menuBtn,
       h("button", { class: "btn small icon tile-close", type: "button", title: T("グリッドから外す"), "aria-label": T("グリッドから外す"), onclick: () => root.dispatchEvent(new CustomEvent("tile-close", { bubbles: true })) }, icon("x")))
     : h("div", { class: "term-bar" },
-      h("a", { class: "btn small icon", href: listHash, "aria-label": T("戻る"), title: T("戻る"), onclick: (e) => { e.preventDefault(); goBack(); } }, icon("back")), titleEl, roleEl, freshEl, waitEl, statusEl, headerExtra, diffBtn, termBtn, restartBtn, endBtn, menuBtn);
+      h("a", { class: "btn small icon", href: listHash, "aria-label": T("戻る"), title: T("戻る"), onclick: (e) => { e.preventDefault(); goBack(); } }, icon("back")), titleEl, roleEl, freshEl, waitEl, statusEl, headerExtra, filesBtn, diffBtn, termBtn, restartBtn, endBtn, menuBtn);
   if (compact) titleEl.addEventListener("dblclick", () => root.dispatchEvent(new CustomEvent("tile-max", { bubbles: true })));
   const log = h("div", { class: "chat-log" }, h("div", { class: "empty" }, T("読み込み中…")));
   const scroller = h("div", { class: "chat" }, log);
@@ -5550,6 +5846,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     openAgent: (a) => openAgent(id, sid, a),
     hosted: () => hosted,
     fileURL: (path) => sid ? `/api/d/${id}/hub/file?session=${encodeURIComponent(sid)}&path=${encodeURIComponent(path)}` : null,
+    openFile: tile ? null : (path, o) => openFiles(path, o),
     runBang: (cmd) => {
       if (!hosted || !ptyKey) return toast(T("このセッションは ccdash 上で動いていないため実行できません"), 4000);
       if (promptEl.childElementCount) return toast(T("Claude が選択を待っています。先に上のカードで回答してください"), 4000);
@@ -5772,6 +6069,35 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     finally { sendBtn.disabled = false; }
   });
 
+  // checkViews opens the newest open_file call meant for this chat that
+  // this browser hasn't shown yet (and that isn't stale): the session's own
+  // (target self, on its row) or a child's (target parent: children may be
+  // on any host, so every third poll reads all hosts' rows — memoized).
+  let viewTick = 0;
+  async function checkViews() {
+    const cand = [];
+    if (session?.view?.target === "self") cand.push({ v: session.view, dev: id, sid });
+    if (viewTick++ % 3 === 0) {
+      const { sessions: all } = await allSessions();
+      for (const c of all) {
+        if (c.parent === sid && c.view?.target === "parent") cand.push({ v: c.view, dev: c._dev, sid: c.session_id, from: T("{0} が開きました", sref(c, c._dev) + " " + sessionTitle(c)) });
+      }
+    }
+    if (!cand.length) return;
+    let seen = {};
+    try { seen = JSON.parse(localStorage.getItem(viewSeenKey) || "{}") || {}; } catch {}
+    const fresh = cand.filter((c) => {
+      const at = Date.parse(c.v.at || "");
+      return at && Date.now() - at < VIEW_FRESH_MS && at > (seen[c.dev + "\t" + c.sid] || 0);
+    }).sort((a, b) => Date.parse(b.v.at) - Date.parse(a.v.at));
+    if (!fresh.length) return;
+    const c = fresh[0];
+    for (const x of fresh) seen[x.dev + "\t" + x.sid] = Date.parse(x.v.at);
+    for (const k of Object.keys(seen)) if (Date.now() - seen[k] > VIEW_FRESH_MS) delete seen[k];
+    try { localStorage.setItem(viewSeenKey, JSON.stringify(seen)); } catch {}
+    openFiles(c.v.path, { dev: c.dev, sid: c.sid, line: c.v.line, heading: c.v.heading, from: c.from || T("エージェントが開きました") });
+  }
+
   async function poll() {
     const [sessions, ptys, aps] = await Promise.all([
       sharedGet(id, "/api/sessions").then((x) => x || []),
@@ -5802,6 +6128,10 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
       d.post(`/api/sessions/${encodeURIComponent(sid)}/seen`, {}).catch(() => {});
       session.attention = "";
       session.unseen = false;
+    }
+    if (filesBtn) {
+      filesBtn.hidden = !sid || !session?.cwd;
+      checkViews().catch(() => {});
     }
     freshEl.replaceChildren();
     const fc = freshChip(session);

@@ -185,6 +185,7 @@ func (d *DB) migrate() error {
 		`ALTER TABLE projects ADD COLUMN orchestrator TEXT`,
 		`ALTER TABLE projects ADD COLUMN orchestrator_model TEXT`,
 		`ALTER TABLE projects ADD COLUMN orchestrator_effort TEXT`,
+		`ALTER TABLE sessions ADD COLUMN file_view TEXT`,
 	} {
 		if _, err := d.sql.Exec(alter); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("migrate alter: %w", err)
@@ -503,7 +504,7 @@ func (d *DB) ListSessions(ctx context.Context, archived bool) ([]model.Session, 
 		       COALESCE(s.color,''), COALESCE(s.last_activity,0), COALESCE(s.seen_at,0), COALESCE(s.later_at,0), COALESCE(s.grid_at,0),
 		       COALESCE(s.wait,''), COALESCE(s.wait_note,''), COALESCE(s.wait_at,0), COALESCE(s.origin,''),
 		       COALESCE(s.parent,''), COALESCE(s.parent_host,''), COALESCE(s.children_seen_at,0),
-		       COALESCE(s.role,'')
+		       COALESCE(s.role,''), COALESCE(s.file_view,'')
 		FROM sessions s LEFT JOIN projects p ON p.name = s.project
 		WHERE COALESCE(s.archived,0) = ?
 		ORDER BY COALESCE(s.favorite,0) DESC,
@@ -518,7 +519,7 @@ func (d *DB) ListSessions(ctx context.Context, archived bool) ([]model.Session, 
 	for rows.Next() {
 		var s model.Session
 		var first, last, genAt, attAt, pinAt, actAt, seenAt, laterAt, gridAt, waitAt, kidsAt int64
-		var status string
+		var status, fileView string
 		var arch, fav int
 		if err := rows.Scan(&s.SessionID, &s.Cwd, &s.Repo, &s.Branch, &s.Commit,
 			&s.WrapperPID, &s.ProcPID, &s.Pane,
@@ -531,11 +532,12 @@ func (d *DB) ListSessions(ctx context.Context, archived bool) ([]model.Session, 
 			&s.Num, &s.GenTitle, &genAt, &s.TitleStatus,
 			&s.Attention, &s.AttentionReason, &attAt, &s.ColorOverride, &actAt, &seenAt, &laterAt, &gridAt,
 			&s.Wait, &s.WaitNote, &waitAt, &s.Origin,
-			&s.Parent, &s.ParentHost, &kidsAt, &s.Role); err != nil {
+			&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView); err != nil {
 			return nil, err
 		}
 		finishAttention(&s, attAt)
 		finishWait(&s, waitAt)
+		s.View = parseView(fileView)
 		if kidsAt > 0 {
 			s.ChildrenSeenAt = time.UnixMilli(kidsAt).UTC()
 		}
@@ -632,13 +634,13 @@ func (d *DB) GetSession(ctx context.Context, sessionID string) (model.Session, b
 		       COALESCE(s.color,''), COALESCE(s.last_activity,0), COALESCE(s.seen_at,0), COALESCE(s.later_at,0), COALESCE(s.grid_at,0),
 		       COALESCE(s.wait,''), COALESCE(s.wait_note,''), COALESCE(s.wait_at,0), COALESCE(s.origin,''),
 		       COALESCE(s.parent,''), COALESCE(s.parent_host,''), COALESCE(s.children_seen_at,0),
-		       COALESCE(s.role,'')
+		       COALESCE(s.role,''), COALESCE(s.file_view,'')
 		FROM sessions s LEFT JOIN projects p ON p.name = s.project
 		WHERE s.session_id = ?
 	`, sessionID)
 	var s model.Session
 	var first, last, genAt, attAt, pinAt, actAt, seenAt, laterAt, gridAt, waitAt, kidsAt int64
-	var status string
+	var status, fileView string
 	var arch, fav int
 	err := row.Scan(&s.SessionID, &s.Cwd, &s.Repo, &s.Branch, &s.Commit,
 		&s.WrapperPID, &s.ProcPID, &s.Pane,
@@ -651,7 +653,7 @@ func (d *DB) GetSession(ctx context.Context, sessionID string) (model.Session, b
 		&s.Num, &s.GenTitle, &genAt, &s.TitleStatus,
 		&s.Attention, &s.AttentionReason, &attAt, &s.ColorOverride, &actAt, &seenAt, &laterAt, &gridAt,
 		&s.Wait, &s.WaitNote, &waitAt, &s.Origin,
-		&s.Parent, &s.ParentHost, &kidsAt, &s.Role)
+		&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Session{}, false, nil
 	}
@@ -668,6 +670,7 @@ func (d *DB) GetSession(ctx context.Context, sessionID string) (model.Session, b
 	}
 	finishAttention(&s, attAt)
 	finishWait(&s, waitAt)
+	s.View = parseView(fileView)
 	if kidsAt > 0 {
 		s.ChildrenSeenAt = time.UnixMilli(kidsAt).UTC()
 	}
