@@ -121,7 +121,29 @@ type Session struct {
 	// and resumes such a session with the role's rules, tool restrictions
 	// and model.
 	Role string `json:"role,omitempty"`
+	// View is the file ccdash mcp's open_file last showed from this
+	// session (docs/decisions/0012-file-viewer.md): the portal opens it in
+	// the file pane of this session's chat (Target "self") or of its
+	// parent's (Target "parent"). Only the path and where to look travel;
+	// the file is read from this session's machine when shown.
+	View *FileView `json:"view,omitempty"`
 }
+
+// FileView is one open_file call: a path relative to the session's cwd,
+// an optional line / heading to jump to, and whose chat shows it.
+type FileView struct {
+	Path    string    `json:"path"`
+	Line    int       `json:"line,omitempty"`
+	Heading string    `json:"heading,omitempty"`
+	Target  string    `json:"target"` // ViewSelf / ViewParent
+	At      time.Time `json:"at"`
+}
+
+// Where an open_file is shown (FileView.Target).
+const (
+	ViewSelf   = "self"
+	ViewParent = "parent"
+)
 
 // The orchestrator roles (Session.Role).
 const (

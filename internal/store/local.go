@@ -16,6 +16,7 @@ import (
 	"github.com/TakumaNakagame/ccdash/internal/accounts"
 	"github.com/TakumaNakagame/ccdash/internal/auth"
 	"github.com/TakumaNakagame/ccdash/internal/db"
+	"github.com/TakumaNakagame/ccdash/internal/fileview"
 	"github.com/TakumaNakagame/ccdash/internal/hubcfg"
 	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/paths"
@@ -60,6 +61,29 @@ func (l *Local) SetColor(ctx context.Context, sessionID, color string) error {
 
 func (l *Local) SetWait(ctx context.Context, sessionID, kind, note string) error {
 	return l.db.SetWait(ctx, sessionID, kind, redact.String(note))
+}
+
+func (l *Local) OpenFile(ctx context.Context, sessionID string, req FileViewRequest) (FileViewResult, error) {
+	sess, ok, err := l.db.GetSession(ctx, sessionID)
+	if err != nil {
+		return FileViewResult{}, err
+	}
+	if !ok {
+		return FileViewResult{}, fmt.Errorf("no session %q", sessionID)
+	}
+	cfg, err := settings.Load(ctx, l.db)
+	if err != nil {
+		cfg = settings.Defaults()
+	}
+	v, f, err := fileview.CheckView(sess.Cwd, sess.Parent, cfg.FileView, req.Path, req.Line, req.Heading, req.Target)
+	if err != nil {
+		return FileViewResult{}, err
+	}
+	v.At = time.Now().UTC()
+	if err := l.db.SetView(ctx, sessionID, v); err != nil {
+		return FileViewResult{}, err
+	}
+	return FileViewResult{View: v, Kind: f.Kind, Size: f.Size, MTime: f.ModTime}, nil
 }
 
 func (l *Local) SetLater(ctx context.Context, sessionID string, v bool) error {

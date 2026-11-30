@@ -162,6 +162,12 @@ func (r *Remote) SetWait(ctx context.Context, sessionID, kind, note string) erro
 		map[string]any{"wait": kind, "note": note}, nil)
 }
 
+func (r *Remote) OpenFile(ctx context.Context, sessionID string, req FileViewRequest) (FileViewResult, error) {
+	var out FileViewResult
+	err := r.doJSON(ctx, mutationTimeout, http.MethodPost, sessionPath(sessionID, "view"), nil, req, &out)
+	return out, err
+}
+
 func (r *Remote) SetLater(ctx context.Context, sessionID string, v bool) error {
 	return r.doJSON(ctx, mutationTimeout, http.MethodPost, sessionPath(sessionID, "later"), nil,
 		map[string]any{"later": v}, nil)

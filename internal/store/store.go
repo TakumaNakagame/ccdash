@@ -140,6 +140,22 @@ const tellTimeout = 20 * time.Second
 
 // Store is implemented by Local (internal/store/local.go) and Remote
 // (internal/store/remote.go). See the package doc for the split.
+// FileViewRequest is one open_file call (Store.OpenFile).
+type FileViewRequest struct {
+	Path    string `json:"path"`
+	Line    int    `json:"line,omitempty"`
+	Heading string `json:"heading,omitempty"`
+	Target  string `json:"target,omitempty"`
+}
+
+// FileViewResult is what the collector kept for it.
+type FileViewResult struct {
+	View  model.FileView `json:"view"`
+	Kind  string         `json:"kind"`
+	Size  int64          `json:"size"`
+	MTime time.Time      `json:"mtime"`
+}
+
 type Store interface {
 	ListSessions(ctx context.Context, archived bool) ([]model.Session, error)
 	ListPendingApprovals(ctx context.Context) ([]model.Approval, error)
@@ -149,6 +165,13 @@ type Store interface {
 	// SetWait records what a session declared it waits for (MCP
 	// set_status: model.WaitAnswer …); "" clears it.
 	SetWait(ctx context.Context, sessionID, kind, note string) error
+	// OpenFile shows a file of the session in the portal's file pane
+	// (ccdash mcp open_file, docs/decisions/0012-file-viewer.md): path
+	// relative to the session's cwd, an optional line / heading, target
+	// model.ViewSelf or model.ViewParent. The collector checks the file
+	// (internal/fileview) and returns the record kept plus the file's kind
+	// and size.
+	OpenFile(ctx context.Context, sessionID string, req FileViewRequest) (FileViewResult, error)
 	// SetLater marks / clears "watch later".
 	SetLater(ctx context.Context, sessionID string, v bool) error
 	// SetGrid puts a session on the grid shared with the portal.

@@ -111,6 +111,11 @@ type Settings struct {
 	// (internal/server/update.go): "off", or the channel to follow
 	// ("stable" / "dev").
 	AutoUpdate string
+	// FileView is how far the portal's file pane reaches into a session's
+	// working directory (docs/decisions/0012-file-viewer.md): "all" (the
+	// local portal and the hub), "local" (the tree on the local portal
+	// only; through the hub just the files open_file showed) or "off".
+	FileView string
 	// Language of the TUI's and CLI's own words (internal/i18n): "auto"
 	// (from $LANG), "en" or "ja". The portal has its own, per user.
 	Language string
@@ -276,6 +281,7 @@ const (
 	keyTimeFormat       = "time_format"
 	keyUpdateChannel    = "update_channel"
 	keyAutoUpdate       = "auto_update"
+	keyFileView         = "file_view"
 	keyLanguage         = "language"
 	keyInvertListScroll = "invert_list_scroll"
 	keyAutoArchiveDays  = "auto_archive_days"
@@ -316,6 +322,7 @@ func Defaults() Settings {
 		TasksPane:     true,
 		TimeFormat:    "relative",
 		UpdateChannel: "stable",
+		FileView:      "all",
 		AutoUpdate:    "off",
 		Language:      "auto",
 
@@ -434,6 +441,11 @@ func loadPairs(out *Settings) []loadPair {
 		{keyAutoUpdate, func(v string) {
 			if v == "off" || v == "stable" || v == "dev" {
 				out.AutoUpdate = v
+			}
+		}},
+		{keyFileView, func(v string) {
+			if v == "off" || v == "local" || v == "all" {
+				out.FileView = v
 			}
 		}},
 	}
@@ -678,8 +690,9 @@ func AllSpecs() []Spec {
 		{Key: keyHideHeadless, Label: "Hide headless sessions", Help: "File each new claude -p session (scripts, scheduled jobs) as archived right away. Resuming one interactively brings it back.", Kind: KindBool},
 		{Key: keyAttachEnabled, Label: "Attach (enter)", Help: "When OFF, Enter only shows session info — ccdash never spawns claude --resume or runs tmux switch-client", Kind: KindBool},
 		{Key: keyAutoInstallSync, Label: "Auto-rewrite settings.json", Help: "When OFF, server start does NOT silently rewrite ~/.claude/settings.json when the token rotates; you'll need to run install-hooks manually", Kind: KindBool},
+		{Key: keyFileView, Label: "File viewer", Help: "How far the portal's file pane (and ccdash mcp's open_file) reaches into a session's working directory: all = browse and open files on the local portal and through the hub, local = browse only on the local portal (through the hub just the files open_file showed), off = never. Secrets (.env, keys, ~/.aws …) are never shown either way.", Kind: KindEnum, Options: []string{"all", "local", "off"}},
 		{Key: keyHubEnabled, Label: "Hub connection", Help: "When OFF, the collector does not connect to the hub joined via `ccdash hub join`, so this machine is unreachable from the web portal", Kind: KindBool},
-		{Key: keyPresetSecure, Label: "Apply secure preset", Help: "Observation-only mode: turns off approval blocking, title generation, attach, auto-install sync, and the hub connection in one go", Kind: KindAction, Apply: applySecurePreset},
+		{Key: keyPresetSecure, Label: "Apply secure preset", Help: "Observation-only mode: turns off approval blocking, title generation, attach, auto-install sync, the hub connection and the file viewer in one go", Kind: KindAction, Apply: applySecurePreset},
 		// Numeric tunables
 		{Key: keyTailBudgetKB, Label: "Right-pane tail budget (KB)", Help: "Bytes of transcript loaded for the inline live tail; bigger == more context, slower", Kind: KindInt, Min: 32, Max: 8192},
 		{Key: keySummaryTimeoutSec, Label: "Title generation timeout (s)", Help: "How long to wait for `claude -p` to produce titles before giving up", Kind: KindInt, Min: 30, Max: 600},
@@ -713,7 +726,7 @@ func applySecurePreset(ctx context.Context, st Store, s Settings) (Settings, err
 		}
 		s = next
 	}
-	return s, nil
+	return Set(ctx, st, s, keyFileView, "off")
 }
 
 // Get returns the current value of one setting. The result is *any* — bool
@@ -783,6 +796,8 @@ func Get(s Settings, key string) any {
 		return s.Language
 	case keyUpdateChannel:
 		return s.UpdateChannel
+	case keyFileView:
+		return s.FileView
 	case keyAutoUpdate:
 		return s.AutoUpdate
 	case keyInvertListScroll:
@@ -890,6 +905,8 @@ func Set(ctx context.Context, st Store, s Settings, key string, value any) (Sett
 		s.UpdateChannel = value.(string)
 	case keyAutoUpdate:
 		s.AutoUpdate = value.(string)
+	case keyFileView:
+		s.FileView = value.(string)
 	case keyInvertListScroll:
 		s.InvertListScroll = value.(bool)
 	case keyAutoArchiveDays:

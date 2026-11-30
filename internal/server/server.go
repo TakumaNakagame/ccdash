@@ -195,6 +195,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/sessions/{id}/favorite", wrap(s.handleAPIFavorite))
 	s.mux.HandleFunc("POST /api/sessions/{id}/later", wrap(s.handleAPILater))
 	s.mux.HandleFunc("POST /api/sessions/{id}/wait", wrap(s.handleAPIWait))
+	s.mux.HandleFunc("POST /api/sessions/{id}/view", wrap(s.handleAPIView))
 	s.mux.HandleFunc("POST /api/sessions/{id}/grid", wrap(s.handleAPIGrid))
 	s.mux.HandleFunc("POST /api/sessions/{id}/color", wrap(s.handleAPIColor))
 	s.mux.HandleFunc("POST /api/sessions/{id}/title", wrap(s.handleAPITitle))

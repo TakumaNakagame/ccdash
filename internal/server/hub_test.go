@@ -45,6 +45,8 @@ func TestHubAllowed(t *testing.T) {
 		{"GET", "/api/sessions/abc/brief", on, true},
 		{"POST", "/api/sessions/abc/brief", on, false},
 		{"POST", "/api/sessions/abc/children-seen", on, false},
+		// open_file is ccdash mcp's, on this machine (fileview.go).
+		{"POST", "/api/sessions/abc/view", on, false},
 		// A message between sessions is for peers only: a request the hub
 		// didn't mark as one (the portal) is refused (TestHubAllowedMessage).
 		{"POST", "/api/sessions/abc/message", on, false},
