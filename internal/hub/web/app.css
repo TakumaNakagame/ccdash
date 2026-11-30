@@ -870,10 +870,18 @@ button.sent-file { width: 100%; font: inherit; color: inherit; cursor: pointer; 
 .bubble.assistant .md-callout-h { font-size: var(--fs-xs); font-weight: 700; color: var(--accent); margin-bottom: 2px; }
 
 /* Preview in a sidebar (desktop): docked right, the page makes room. */
-aside.viewer.side { position: fixed; z-index: 30; top: 0; right: 0; bottom: 0; width: var(--side-w, min(46vw, 760px)); display: flex; flex-direction: column;
+/* Its width: --side-pick (dragged, in vw; sideHandle) or min(46vw, 760px),
+   never under 320px and never leaving the page under 400px. */
+:root { --side-w: clamp(320px, var(--side-pick, min(46vw, 760px)), max(320px, calc(100vw - 400px))); }
+aside.viewer.side { position: fixed; z-index: 30; top: 0; right: 0; bottom: 0; width: var(--side-w); display: flex; flex-direction: column;
   background: var(--panel); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgb(0 0 0 / .12); animation: side-in .22s cubic-bezier(.2, .8, .2, 1); }
 @keyframes side-in { from { transform: translateX(40px); opacity: 0; } }
-body.side-open header#top, body.side-open #restartbar, body.side-open #loginbar, body.side-open main#view { margin-right: var(--side-w, min(46vw, 760px)); }
+body.side-open header#top, body.side-open #restartbar, body.side-open #loginbar, body.side-open main#view { margin-right: var(--side-w); }
+/* Drag handle on its left edge; looks like the list's (.split-handle). */
+aside.viewer.side .side-handle { position: absolute; z-index: 2; top: 0; bottom: 0; left: -7px; width: 12px; }
+body.side-resizing { cursor: col-resize; user-select: none; }
+body.side-resizing iframe { pointer-events: none; }
+body.side-resizing .side-handle::before, body.side-resizing .side-handle::after { background: var(--accent); }
 aside.viewer.side .doc { padding: 22px 22px 40px; }
 
 /* Tile header: compact icon buttons so the title stays readable, also on
@@ -1222,3 +1230,9 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #resta
   .fv-tree { position: absolute; z-index: 2; inset: 0 auto 0 0; width: min(85vw, 320px); background: var(--panel); box-shadow: 12px 0 32px rgb(0 0 0 / .12); }
 }
 @media (pointer: coarse) { .fv-row { min-height: 40px; } }
+
+/* A file path in a reply (fileLinks): opens the file pane. */
+.file-link { display: inline; padding: 0; margin: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer;
+  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); text-underline-offset: 2px; text-align: left; word-break: break-all; }
+.file-link:hover { text-decoration-color: var(--accent); }
+.file-link code { color: inherit; }

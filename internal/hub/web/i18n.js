@@ -554,6 +554,7 @@ const EN = {
   "テキストを送信（日本語入力向け・Enter で送信+改行）": "Send text (for IME input; Enter sends + newline)",
   "ターミナルの接続を切ってチャット表示に戻ります。claude は端末上で動き続けます": "Disconnect the terminal and go back to the chat. claude keeps running on the device",
   "チャット": "Chat",
+  "横に開く: {0}": "Open beside the chat: {0}",
   // the file pane (0012)
   "ツリーを表示 / 隠す": "Show / hide the tree",
   "このファイルのパスをチャットの入力欄に入れる": "Put this file's path in the chat's message box",
