@@ -3512,7 +3512,6 @@ function sideHandle() {
 }
 
 let filePaneCur = null;
-const fvTreeKey = "ccdash.fvTree";
 // open_file calls this browser has shown ("<dev>\t<sid>" → at, ms); one
 // older than VIEW_FRESH_MS no longer opens by itself (the chat's card does).
 const viewSeenKey = "ccdash.viewSeen";
@@ -3548,15 +3547,15 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
   const pathEl = h("span", { class: "muted small mono" });
   const fromEl = h("span", { class: "muted small", hidden: true });
   const flashEl = h("span", { class: "fv-flash", hidden: true, "aria-live": "polite" });
-  const treeBtn = h("button", { type: "button", class: "btn small icon", title: T("ツリーを表示 / 隠す"), "aria-label": T("ツリーを表示 / 隠す"), onclick: () => setTree(treeEl.hidden) }, icon("tree"));
+  const treeBtn = h("button", { type: "button", class: "btn small icon", title: T("ファイルの一覧に戻る"), "aria-label": T("ファイルの一覧に戻る"), onclick: () => setTree(treeEl.hidden || !cur) }, icon("tree"));
   const insertBtn = insert ? h("button", { type: "button", class: "btn small", hidden: true, title: T("このファイルのパスをチャットの入力欄に入れる"), onclick: () => cur && insert(cur) }, T("パスを入力")) : null;
   const dlBtn = h("a", { class: "btn small icon", hidden: true, title: T("ダウンロード"), "aria-label": T("ダウンロード") }, icon("download"));
   const bar = h("div", { class: "viewer-bar" },
     h("button", { type: "button", class: "btn small icon", "aria-label": T("閉じる"), title: T("閉じる"), onclick: () => api.close() }, icon("x")),
     h("div", { class: "grow viewer-title" }, h("span", {}, nameEl, " ", flashEl), pathEl, fromEl),
     treeBtn, insertBtn, dlBtn);
-  const treeEl = h("nav", { class: "fv-tree", "aria-label": T("ファイルのツリー") });
-  const content = h("div", { class: "viewer-body fv-body" }, h("div", { class: "empty" }, T("左のツリーからファイルを選んでください")));
+  const treeEl = h("nav", { class: "fv-tree", hidden: true, "aria-label": T("ファイルのツリー") });
+  const content = h("div", { class: "viewer-body fv-body" }, h("div", { class: "empty" }, T("一覧からファイルを選んでください")));
   const main = h("div", { class: "fv-main" }, treeEl, content);
   let box, dlg = null;
   if (wide) {
@@ -3602,7 +3601,7 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
       } else {
         buttons.set(e.path, b);
         b.classList.toggle("cur", e.path === cur);
-        b.addEventListener("click", () => { show(e.path); if (!wide) setTree(false); });
+        b.addEventListener("click", () => show(e.path));
       }
       return li;
     });
@@ -3613,15 +3612,19 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
   const rootUl = h("ul");
   treeEl.append(rootUl);
   let treeLoaded = false;
+  // The tree and the file take the whole pane in turn: the ファイル
+  // button (no path) shows the tree, picking a file swaps to it, the tree
+  // button goes back (and, with a file open, forth again).
   function setTree(on) {
+    if (!on && !cur) on = true; // nothing to show instead
     treeEl.hidden = !on;
+    content.hidden = on;
     treeBtn.classList.toggle("on", on);
-    if (wide) try { localStorage.setItem(fvTreeKey, on ? "1" : "0"); } catch {}
+    treeBtn.title = treeBtn.ariaLabel = on && cur ? T("ファイルに戻る") : T("ファイルの一覧に戻る");
     if (on && !treeLoaded) { treeLoaded = true; loadDir("", rootUl); }
+    if (on) requestAnimationFrame(() => buttons.get(cur)?.scrollIntoView({ block: "nearest" }));
   }
-  let treePref = true;
-  try { treePref = localStorage.getItem(fvTreeKey) !== "0"; } catch {}
-  setTree(!path || (wide && treePref));
+  if (!path) setTree(true); // else show() below takes the pane
 
   // ---- one file ----
   async function fetchFile(p, ims) {
@@ -3692,6 +3695,7 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
   }
   async function show(p, o = {}) {
     cur = p;
+    setTree(false); // a file takes the pane from the tree
     lastMod = "";
     jump = (o.line || o.heading) ? { line: o.line || 0, heading: o.heading || "" } : null;
     nameEl.textContent = p.split("/").pop();

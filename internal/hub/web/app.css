@@ -1198,7 +1198,7 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #resta
 /* ---- the file pane (docs/decisions/0012-file-viewer.md): #side with a tree ---- */
 .viewer.fv { display: flex; flex-direction: column; }
 .fv-main { flex: 1; min-height: 0; display: flex; position: relative; }
-.fv-tree { width: 240px; flex: none; overflow: auto; border-right: 1px solid var(--line); font-size: var(--fs-sm); padding: 6px 0 24px; }
+.fv-tree { flex: 1; min-width: 0; overflow: auto; font-size: var(--fs-sm); padding: 6px 0 24px; }
 .fv-tree[hidden] { display: none; }
 .fv-tree ul { list-style: none; margin: 0; padding: 0 0 0 12px; }
 .fv-tree > ul { padding-left: 4px; }
@@ -1214,6 +1214,7 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #resta
 .fv-row .ic { width: 14px; height: 14px; flex: none; color: var(--muted); }
 .fv-msg { padding: 4px 10px; }
 .fv-body { min-width: 0; position: relative; }
+.fv-body[hidden] { display: none; }
 .fv-body .empty { padding: 28px 20px; }
 .fv-detail { display: block; margin-top: 6px; font-family: var(--mono); }
 .fv-flash { color: var(--accent); font-size: var(--fs-xs); font-weight: 400; }
@@ -1226,9 +1227,6 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #resta
 .fv-img img { max-width: 100%; height: auto; }
 .fv-card { padding: 20px; }
 .doc .fv-target { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
-@media (max-width: 767px) {
-  .fv-tree { position: absolute; z-index: 2; inset: 0 auto 0 0; width: min(85vw, 320px); background: var(--panel); box-shadow: 12px 0 32px rgb(0 0 0 / .12); }
-}
 @media (pointer: coarse) { .fv-row { min-height: 40px; } }
 
 /* A file path in a reply (fileLinks): opens the file pane. */
