@@ -2921,6 +2921,70 @@ function linkify(el) {
   return el;
 }
 
+// replyPath reads a file path out of a reply's text: relative to the
+// session's cwd ("docs/a.md", "./main.go", with `code` also a bare
+// "main.go"), or absolute under that cwd, with an optional ":line"
+// (":line:col"). Never one with a "." / ".." part, "~", a URL or an
+// absolute path outside the cwd — the pane would refuse them anyway, so
+// they stay text. bare = a lone file name counts (inline code only; in
+// prose it must hold a "/").
+function replyPath(s, cwd, bare) {
+  let p = String(s).trim(), line = 0;
+  const m = p.match(/^(.*?):(\d+)(?::\d+)?$/);
+  if (m) { p = m[1]; line = +m[2]; }
+  if (!p || p.length > 300 || p.includes("://") || /[\s\\"'<>|*?`$]/.test(p) || p.startsWith("~")) return null;
+  if (p.startsWith("/")) {
+    const root = String(cwd || "").replace(/\/+$/, "");
+    if (!root || !p.startsWith(root + "/")) return null;
+    p = p.slice(root.length + 1);
+  }
+  p = p.replace(/^(\.\/)+/, "");
+  const parts = p.split("/");
+  if (parts.some((x) => x === "" || x === "." || x === "..")) return null;
+  if (parts.length < 2 && !bare) return null;
+  // The last part needs an extension with a letter: "v1.6.0" and "1.5" stay text.
+  if (!/^[\w@+-][\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,9}$/.test(parts[parts.length - 1])) return null;
+  if (parts.some((x) => !/^[\w.@+-]+$/.test(x))) return null;
+  return { path: p, line };
+}
+
+// fileLinks makes the file paths in a rendered reply open the file pane
+// (open(path, {line})): an inline `code` that is one path, and paths in
+// the prose. Code blocks and existing links are left alone.
+function fileLinks(el, cwd, open) {
+  const link = (f, ...kids) => h("button", { type: "button", class: "file-link", title: T("横に開く: {0}", f.path + (f.line ? ":" + f.line : "")),
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); open(f.path, { line: f.line }); } }, ...kids);
+  for (const c of [...el.querySelectorAll("code")]) {
+    if (c.closest("pre, a, button")) continue;
+    const f = replyPath(c.textContent, cwd, true);
+    if (f) c.replaceWith(link(f, c.cloneNode(true)));
+  }
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => n.parentElement?.closest("a, button, pre, code, textarea, input") ? NodeFilter.FILTER_REJECT
+      : n.data.includes("/") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+  });
+  const nodes = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
+  for (const n of nodes) {
+    const frag = document.createDocumentFragment();
+    let at = 0;
+    // An ASCII run of path characters; what touches it (日本語, a bracket,
+    // a space) ends it, and sentence punctuation at its end isn't part of it.
+    for (const m of n.data.matchAll(/[\w./@+:-]+/g)) {
+      const tok = m[0].replace(/[.,:;]+$/, "");
+      if (m.index > 0 && /[\w.\/~-]/.test(n.data[m.index - 1])) continue;
+      const f = tok.includes("/") ? replyPath(tok, cwd, false) : null;
+      if (!f) continue;
+      frag.append(n.data.slice(at, m.index), link(f, tok));
+      at = m.index + tok.length;
+    }
+    if (!at) continue;
+    frag.append(n.data.slice(at));
+    n.replaceWith(frag);
+  }
+  return el;
+}
+
 function md(text) {
   const out = [];
   const lines = text.split("\n");
@@ -3344,7 +3408,7 @@ async function previewFile(url, path, mode = previewMode()) {
     h("a", { class: "btn small", href: url, download: name }, icon("download"), h("span", { class: "hide-sm" }, T("ダウンロード"))));
   if (mode === "side") {
     document.querySelector("#side")?.remove();
-    const side = h("aside", { id: "side", class: "viewer side" }, bar, content);
+    const side = h("aside", { id: "side", class: "viewer side" }, sideHandle(), bar, content);
     close = () => { side.remove(); document.body.classList.remove("side-open"); };
     document.body.append(side);
     document.body.classList.add("side-open");
@@ -3397,6 +3461,56 @@ function fmtSize(n) {
 // pane is visible the open file is re-read with If-Modified-Since (304 =
 // unchanged), so a draft being written updates in place. One pane at a
 // time; opening another session's file replaces it.
+// The right pane's width (#side: the file pane and the preview sidebar):
+// dragged on its left edge like the session list, kept per browser in
+// localStorage (ccdash.sideWidth, percent of the window); the CSS keeps
+// it ≥ 320px and leaves the page ≥ 400px. Double-click = the default.
+const sideWidthKey = "ccdash.sideWidth";
+function setSidePick(pct) {
+  if (pct == null) document.documentElement.style.removeProperty("--side-pick");
+  else document.documentElement.style.setProperty("--side-pick", Math.min(85, Math.max(15, pct)).toFixed(1) + "vw");
+}
+try { setSidePick(+localStorage.getItem(sideWidthKey) || null); } catch {}
+function sideHandle() {
+  const handle = h("div", { class: "split-handle side-handle", title: T("ドラッグで幅を変更（ダブルクリックで初期値、← → キーでも調整）"), tabindex: "0", role: "separator", "aria-orientation": "vertical" });
+  const cur = () => (parseFloat(getComputedStyle(handle.parentElement).width) / innerWidth) * 100;
+  const save = () => { try { localStorage.setItem(sideWidthKey, cur().toFixed(1)); } catch {} };
+  let frame = 0;
+  const relayout = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; window.dispatchEvent(new Event("resize")); }); };
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    document.body.classList.add("side-resizing");
+    const move = (ev) => { setSidePick(((innerWidth - ev.clientX) / innerWidth) * 100); relayout(); };
+    const up = () => {
+      document.body.classList.remove("side-resizing");
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      // Keep what is shown: the CSS limits may have stopped the drag short.
+      setSidePick(cur());
+      save();
+      relayout();
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  });
+  handle.addEventListener("dblclick", () => {
+    try { localStorage.removeItem(sideWidthKey); } catch {}
+    setSidePick(null);
+    relayout();
+  });
+  handle.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setSidePick(cur() + (e.key === "ArrowLeft" ? 1 : -1));
+    save();
+    relayout();
+  });
+  return handle;
+}
+
 let filePaneCur = null;
 const fvTreeKey = "ccdash.fvTree";
 // open_file calls this browser has shown ("<dev>\t<sid>" → at, ms); one
@@ -3447,7 +3561,7 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
   let box, dlg = null;
   if (wide) {
     document.querySelector("#side")?.remove();
-    box = h("aside", { id: "side", class: "viewer side fv", "aria-label": T("ファイル") }, bar, main);
+    box = h("aside", { id: "side", class: "viewer side fv", "aria-label": T("ファイル") }, sideHandle(), bar, main);
     document.body.append(box);
     document.body.classList.add("side-open");
   } else {
@@ -3719,7 +3833,11 @@ function confirmBang(cmd, send) {
 
 function renderItem(it, ctx) {
   const el = renderItemRaw(it, ctx);
-  return el ? linkify(el) : el;
+  if (!el) return el;
+  linkify(el);
+  // File paths in a reply open the file pane (not in a grid tile).
+  if (it.kind === "assistant" && ctx?.openFile && ctx.cwd?.()) fileLinks(el, ctx.cwd(), ctx.openFile);
+  return el;
 }
 
 function renderItemRaw(it, ctx) {
@@ -5847,6 +5965,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     hosted: () => hosted,
     fileURL: (path) => sid ? `/api/d/${id}/hub/file?session=${encodeURIComponent(sid)}&path=${encodeURIComponent(path)}` : null,
     openFile: tile ? null : (path, o) => openFiles(path, o),
+    cwd: () => session?.cwd || "",
     runBang: (cmd) => {
       if (!hosted || !ptyKey) return toast(T("このセッションは ccdash 上で動いていないため実行できません"), 4000);
       if (promptEl.childElementCount) return toast(T("Claude が選択を待っています。先に上のカードで回答してください"), 4000);
@@ -5948,7 +6067,9 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     let s = sigs.get(it);
     if (s == null) { s = JSON.stringify(it); sigs.set(it, s); }
     // A subagent's record button appears once its files are found.
-    return (it.name === "Agent" || it.name === "Task") && askCtx.agentFor(it.id) ? s + "\0agent" : s;
+    if ((it.name === "Agent" || it.name === "Task") && askCtx.agentFor(it.id)) return s + "\0agent";
+    // A reply's file links need the cwd, which may arrive after the first draw.
+    return it.kind === "assistant" ? s + "\0" + (session?.cwd || "") : s;
   };
   const render = (stick) => {
     if (deferWhileSelecting(log, () => render(atBottom()))) return;

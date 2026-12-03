@@ -818,7 +818,9 @@ Every session on that machine works again. Sessions ccdash runs are told to go o
 
 ### Opening files beside the chat
 
-**ファイル / Files** in the chat's bar opens a pane on the right (full screen on a phone) with the session's working directory as a tree and the file you pick: Markdown rendered, code and text with line numbers, images inline, HTML in a sandboxed frame. While it is open the file is re-read every few seconds, so a draft Claude keeps rewriting updates in place. **Insert path** puts the file's path in the chat's message box.
+**ファイル / Files** in the chat's bar opens a pane on the right (full screen on a phone) with the session's working directory as a tree and the file you pick: Markdown rendered, code and text with line numbers, images inline, HTML in a sandboxed frame. While it is open the file is re-read every few seconds, so a draft Claude keeps rewriting updates in place. **Insert path** puts the file's path in the chat's message box. Drag the pane's left edge to resize it (double-click for the default width; kept per browser).
+
+File paths in Claude's replies (`docs/a.md`, `internal/x.go:120` — relative to the working directory, or absolute inside it) are links that open the file in the pane, at the line when one is given. A path with `../` or one outside the working directory stays plain text.
 
 Claude can open one too: ccdash's MCP tool `open_file` shows a file in that pane ("write the draft, then show it with open_file").
 
