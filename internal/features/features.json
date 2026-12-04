@@ -65,12 +65,14 @@
     ],
     "web": [
      "the session list shows a session under its project band"
+    ],
+    "mcp": [
+     "TestFlowMultiHost"
     ]
    },
    "e2e_todo": [
     "android",
-    "tui",
-    "mcp"
+    "tui"
    ]
   },
   {
@@ -95,13 +97,15 @@
     "core": [
      "TestFlowStartHooksRow",
      "TestFlowThroughHub"
+    ],
+    "mcp": [
+     "TestFlowOrganizeViaMCP"
     ]
    },
    "e2e_todo": [
     "web",
     "android",
-    "tui",
-    "mcp"
+    "tui"
    ]
   },
   {
@@ -155,10 +159,10 @@
    },
    "e2e": {},
    "e2e_todo": [
-    "core",
     "web",
     "android"
-   ]
+   ],
+   "client_only": true
   },
   {
    "id": "approvals",
@@ -217,10 +221,12 @@
    "e2e": {
     "web": [
      "a question on claude's screen is answered from its card"
+    ],
+    "core": [
+     "TestFlowScreenQuestion"
     ]
    },
    "e2e_todo": [
-    "core",
     "android",
     "tui"
    ]
@@ -248,13 +254,15 @@
      "TestFlowStartHooksRow",
      "TestFlowTypeIntoSession",
      "TestFlowThroughHub"
+    ],
+    "mcp": [
+     "TestFlowStartSessionChild"
     ]
    },
    "e2e_todo": [
     "web",
     "android",
-    "tui",
-    "mcp"
+    "tui"
    ]
   },
   {
@@ -302,12 +310,17 @@
    "notes": {
     "tui": "n starts with the default model and effort only"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowStartOptionsAndNotes"
+    ],
+    "mcp": [
+     "TestFlowStartOptionsAndNotes"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
-    "android",
-    "mcp"
+    "android"
    ]
   },
   {
@@ -364,9 +377,12 @@
     "tui": "not shown",
     "mcp": "not needed"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowSettingsUsageStatusline"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
     "android"
    ]
@@ -395,13 +411,18 @@
     "mcp": "set_later",
     "android": "\"later\""
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowOrganizeViaMCP"
+    ],
+    "mcp": [
+     "TestFlowOrganizeViaMCP"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
     "android",
-    "tui",
-    "mcp"
+    "tui"
    ]
   },
   {
@@ -423,9 +444,12 @@
    "notes": {
     "mcp": "set_title sets one by hand"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowGeneratedTitle"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
     "android",
     "tui"
@@ -492,11 +516,14 @@
     "android": "gap",
     "tui": "gap"
    },
-   "e2e": {},
-   "e2e_todo": [
-    "core",
-    "mcp"
-   ]
+   "e2e": {
+    "core": [
+     "TestFlowOrganizeViaMCP"
+    ],
+    "mcp": [
+     "TestFlowOrganizeViaMCP"
+    ]
+   }
   },
   {
    "id": "common-brief",
@@ -519,9 +546,12 @@
     "tui": "through `ccdash brief`",
     "mcp": "never: only people write the notes"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowStartOptionsAndNotes"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
     "android",
     "tui"
@@ -595,12 +625,14 @@
     ],
     "web": [
      "the decisions page lists what waits on the operator"
+    ],
+    "mcp": [
+     "TestFlowStartSessionChild"
     ]
    },
    "e2e_todo": [
     "android",
-    "tui",
-    "mcp"
+    "tui"
    ]
   },
   {
@@ -629,13 +661,18 @@
     "mcp": "list_tasks",
     "android": "/api/tasks"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowTasks"
+    ],
+    "mcp": [
+     "TestFlowTasks"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
     "android",
-    "tui",
-    "mcp"
+    "tui"
    ]
   },
   {
@@ -659,9 +696,12 @@
     "mcp": "schedule_restart",
     "android": "/api/restart"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowRestartResumes"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
     "android",
     "tui",
@@ -722,12 +762,17 @@
     "tui": "gap: no banner, no sign-in",
     "mcp": "overview reports it; signing in is never a tool"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowLogin"
+    ],
+    "mcp": [
+     "TestFlowLogin"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
-    "android",
-    "mcp"
+    "android"
    ]
   },
   {
@@ -752,9 +797,12 @@
    "notes": {
     "mcp": "not offered"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowSettingsUsageStatusline"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
     "android",
     "tui"
@@ -782,9 +830,12 @@
     "android": "read-only view",
     "mcp": "never"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowSettingsUsageStatusline"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
     "android",
     "tui"
@@ -808,9 +859,12 @@
     "tui": "gap: none of these",
     "mcp": "open_file only"
    },
-   "e2e": {},
+   "e2e": {
+    "core": [
+     "TestFlowDeviceFilesThroughHub"
+    ]
+   },
    "e2e_todo": [
-    "core",
     "web",
     "android",
     "mcp"

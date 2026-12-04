@@ -36,6 +36,9 @@ type Feature struct {
 	E2E map[string][]string `json:"e2e"`
 	// E2ETodo: drivers that should check it and don't yet — the debt.
 	E2ETodo []string `json:"e2e_todo"`
+	// ClientOnly: the feature lives in the clients alone (no route, no
+	// collector behavior), so it needs no core flow.
+	ClientOnly bool `json:"client_only"`
 }
 
 // Drivers run e2e flows: core = Go flows in internal/e2e (collector, hub,
@@ -58,7 +61,7 @@ func (f Feature) Infra() bool {
 // infrastructure, plus every platform at yes or partial.
 func (f Feature) Needs() []string {
 	var out []string
-	if !f.Infra() || f.ID == "hooks" {
+	if (!f.Infra() || f.ID == "hooks") && !f.ClientOnly {
 		out = append(out, "core")
 	}
 	for _, p := range Platforms {

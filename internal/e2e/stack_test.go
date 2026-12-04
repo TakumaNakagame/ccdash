@@ -78,10 +78,17 @@ type stack struct {
 
 	hub                  *hubProc
 	deviceName, deviceID string
+	extraEnv             []string
 }
 
 // stackOpt changes how newStack sets a stack up.
 type stackOpt func(*stack)
+
+// withEnv adds variables to the collector's (and so every claude's)
+// environment.
+func withEnv(kv ...string) stackOpt {
+	return func(s *stack) { s.extraEnv = append(s.extraEnv, kv...) }
+}
 
 // joined makes the stack's collector a device of h (joined before the
 // collector starts, so its first hub dial already has the token).
@@ -124,6 +131,7 @@ func newStack(t *testing.T, opts ...stackOpt) *stack {
 		"FAKECLAUDE_CCDASH=" + filepath.Join(binDir, "ccdash"),
 		"FAKECLAUDE_ARGS_LOG=" + s.argsLog,
 	}
+	s.env = append(s.env, s.extraEnv...)
 	if s.hub != nil {
 		s.deviceID = s.hub.addDevice(s, s.deviceName)
 	}

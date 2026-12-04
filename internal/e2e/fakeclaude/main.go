@@ -72,6 +72,11 @@ func main() {
 	if len(args) > 0 && args[0] == "auth" {
 		os.Exit(auth(args[1:]))
 	}
+	for _, a := range args {
+		if a == "-p" || a == "--print" {
+			os.Exit(printMode(args))
+		}
+	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -139,14 +144,32 @@ func main() {
 	f.end("prompt_input_exit")
 }
 
-// auth answers `claude auth status --json` (logged in unless
-// $FAKECLAUDE_LOGGED_OUT is set).
+// auth answers `claude auth status --json` and runs `claude auth login`.
+// Logged out while $FAKECLAUDE_LOGGED_OUT is set and no login has gone
+// through; `auth login` prints an oauth URL, reads a code from stdin and
+// marks the machine logged in (~/.claude/.fake-login).
 func auth(args []string) int {
+	home, _ := os.UserHomeDir()
+	marker := filepath.Join(home, ".claude", ".fake-login")
+	if len(args) > 0 && args[0] == "login" {
+		fmt.Println("Opening browser to sign in…")
+		fmt.Println("If the browser didn't open, visit: https://claude.ai/oauth/authorize?code=true&client_id=fake&state=" + randHex(8))
+		fmt.Print("Paste code here if prompted > ")
+		code, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && strings.TrimSpace(code) == "" {
+			return 1
+		}
+		_ = os.MkdirAll(filepath.Dir(marker), 0o755)
+		_ = os.WriteFile(marker, []byte(strings.TrimSpace(code)), 0o600)
+		fmt.Println("\nLogin successful.")
+		return 0
+	}
 	if len(args) == 0 || args[0] != "status" {
-		fmt.Fprintln(os.Stderr, "fakeclaude: only `auth status` is implemented")
+		fmt.Fprintln(os.Stderr, "fakeclaude: only `auth status` and `auth login` are implemented")
 		return 1
 	}
-	in := os.Getenv("FAKECLAUDE_LOGGED_OUT") == ""
+	_, err := os.Stat(marker)
+	in := os.Getenv("FAKECLAUDE_LOGGED_OUT") == "" || err == nil
 	b, _ := json.Marshal(map[string]any{
 		"loggedIn": in, "authMethod": "claude.ai", "apiProvider": "firstParty",
 		"loginExpiresAt": time.Now().Add(30 * 24 * time.Hour).UTC().Format(time.RFC3339),
@@ -155,6 +178,27 @@ func auth(args []string) int {
 	if !in {
 		return 1
 	}
+	return 0
+}
+
+// printMode is `claude -p`: one answer on stdout, no session. ccdash's
+// title request ("[ccdash:summary]" … "=== SESSION <n> ===" on stdin) gets
+// a JSON array of "fake title <n>"; anything else gets "ok: <prompt>".
+func printMode(args []string) int {
+	prompt := args[len(args)-1]
+	in, _ := io.ReadAll(os.Stdin)
+	if strings.Contains(prompt, "[ccdash:summary]") {
+		var items []map[string]any
+		for _, m := range regexp.MustCompile(`=== SESSION (\d+)`).FindAllStringSubmatch(string(in), -1) {
+			var n int
+			fmt.Sscan(m[1], &n)
+			items = append(items, map[string]any{"id": n, "title": "fake title " + m[1]})
+		}
+		b, _ := json.Marshal(items)
+		fmt.Println(string(b))
+		return 0
+	}
+	fmt.Println("ok: " + firstLine(prompt))
 	return 0
 }
 

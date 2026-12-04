@@ -39,7 +39,7 @@ debt list is the work queue and only shrinks, and a new feature arrives with its
 flows or with its debt written down.
 
 `go test -v -run TestE2EDebt ./internal/features` prints the count
-(2026-12-04: 21 of 111 cells covered).
+(2026-12-04: 43 of 110 cells covered).
 
 ## Keeping CI fast
 
@@ -70,7 +70,12 @@ A session does what its prompt says: every line starting with `@` is a step.
 | `@sleep <duration>` | wait |
 | `@exit` | end the process after the turn (SessionEnd) |
 
-`claude auth status --json` answers logged in (`FAKECLAUDE_LOGGED_OUT=1` → logged out).
+`claude -p` (print mode) answers ccdash's title request with `fake title <n>` per
+session, anything else with `ok: <prompt>`. `claude auth login` prints an oauth URL,
+reads a code and marks the machine logged in.
+
+`claude auth status --json` answers logged in (`FAKECLAUDE_LOGGED_OUT=1` → logged out
+until `claude auth login` went through; `newStack(t, withEnv(...))` sets it).
 Every command line fakeclaude gets is appended to `$FAKECLAUDE_ARGS_LOG`.
 
 The helpers in `stack_test.go`: `newStack(t, joined(hub, name))`, `s.start(req)` (POST
