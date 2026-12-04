@@ -763,6 +763,9 @@ func (s *Server) handleUserPrompt(w http.ResponseWriter, r *http.Request) {
 	s.ensureSessionAt(r, p, model.StatusActive, true, true) // a prompt is what moves last_seen
 	_ = s.db.ClearAttention(r.Context(), p.SessionID, "")
 	_ = s.db.SetWait(r.Context(), p.SessionID, "", "") // the declaration answered
+	// Title a new session at its first prompt (discovery would only get to
+	// it on its next scan, ~10 s later).
+	_ = s.db.SetTitleIfEmpty(r.Context(), p.SessionID, discovery.CleanTitle(p.Prompt))
 	summary := truncate(strings.TrimSpace(p.Prompt), 200)
 	_, _ = s.db.AppendEvent(r.Context(), &model.Event{
 		SessionID: p.SessionID,
