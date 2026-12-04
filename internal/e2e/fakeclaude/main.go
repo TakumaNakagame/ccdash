@@ -21,6 +21,7 @@
 //	@perm <Name> <json input>   a tool call that asks for permission
 //	@question <q>|<opt>|<opt>   an AskUserQuestion dialog
 //	@mcp <tool> <json args>     a ccdash MCP tool call
+//	@statusline <json>          run the statusLine command with this status
 //	@sleep <duration>           wait
 //	@exit                       end the process after this turn
 //
@@ -271,6 +272,8 @@ func (f *fake) step(l string) {
 		time.Sleep(thinkTime)
 		name, in, _ := strings.Cut(rest, " ")
 		f.mcp(name, rawJSON(in))
+	case "@statusline":
+		f.statusLine(rawJSON(rest))
 	case "@sleep":
 		d, _ := time.ParseDuration(rest)
 		time.Sleep(d)
@@ -311,6 +314,39 @@ func (f *fake) tool(name string, in json.RawMessage, needsPermission bool) {
 	resp := map[string]any{"stdout": "fake output of " + name, "stderr": "", "interrupted": false}
 	f.toolResult(id, "fake output of "+name, resp, false)
 	f.hook("PostToolUse", merge(base, map[string]any{"tool_response": resp}), name)
+}
+
+// statusLine runs the statusLine command from settings.json the way Claude
+// Code refreshes its status line: the status JSON on stdin (session, cwd,
+// model, plus the fields given in the step), the output thrown away.
+func (f *fake) statusLine(extra json.RawMessage) {
+	b, err := os.ReadFile(filepath.Join(f.claudeDir, "settings.json"))
+	if err != nil {
+		return
+	}
+	var s struct {
+		StatusLine struct {
+			Command string `json:"command"`
+		} `json:"statusLine"`
+	}
+	if json.Unmarshal(b, &s) != nil || s.StatusLine.Command == "" {
+		return
+	}
+	st := map[string]any{
+		"hook_event_name": "Status", "session_id": f.sid, "transcript_path": f.transcript, "cwd": f.cwd,
+		"model":     map[string]any{"id": f.model, "display_name": f.model},
+		"workspace": map[string]any{"current_dir": f.cwd, "project_dir": f.cwd},
+	}
+	var more map[string]any
+	if json.Unmarshal(extra, &more) == nil {
+		st = merge(st, more)
+	}
+	body, _ := json.Marshal(st)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", s.StatusLine.Command)
+	cmd.Stdin = bytes.NewReader(body)
+	_, _ = cmd.Output()
 }
 
 // permission runs the PermissionRequest hooks; with no decision it asks on

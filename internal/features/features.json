@@ -102,10 +102,12 @@
     ],
     "mcp": [
      "TestFlowOrganizeViaMCP"
+    ],
+    "web": [
+     "an open chat clears the session's NEW mark after the dwell"
     ]
    },
    "e2e_todo": [
-    "web",
     "android",
     "tui"
    ]
@@ -161,9 +163,12 @@
     "tui": "the right pane shows tool calls in the older form",
     "mcp": "get_session returns raw entries"
    },
-   "e2e": {},
+   "e2e": {
+    "web": [
+     "a tool call is headed by its description and opens to the command"
+    ]
+   },
    "e2e_todo": [
-    "web",
     "android"
    ],
    "client_only": true
@@ -263,10 +268,12 @@
     ],
     "mcp": [
      "TestFlowStartSessionChild"
+    ],
+    "web": [
+     "a session started from the new-session dialog runs and opens its chat"
     ]
    },
    "e2e_todo": [
-    "web",
     "android",
     "tui"
    ]
@@ -290,10 +297,13 @@
     "tui": "fullscreen attach uses the collector's stream directly",
     "mcp": "no terminals"
    },
-   "e2e": {},
+   "e2e": {
+    "web": [
+     "the terminal view connects to claude's screen and types into it"
+    ]
+   },
    "e2e_todo": [
     "core",
-    "web",
     "android"
    ]
   },
@@ -322,10 +332,12 @@
     ],
     "mcp": [
      "TestFlowStartOptionsAndNotes"
+    ],
+    "web": [
+     "a model and effort picked in the new-session dialog reach claude"
     ]
    },
    "e2e_todo": [
-    "web",
     "android"
    ]
   },
@@ -388,10 +400,12 @@
    "e2e": {
     "core": [
      "TestFlowSettingsUsageStatusline"
+    ],
+    "web": [
+     "the status line shows what claude's statusLine reported"
     ]
    },
    "e2e_todo": [
-    "web",
     "android"
    ]
   },
@@ -428,10 +442,12 @@
     ],
     "tui": [
      "TestTUIOrganize"
+    ],
+    "web": [
+     "pin and watch later from the session menu"
     ]
    },
    "e2e_todo": [
-    "web",
     "android"
    ]
   },
@@ -457,10 +473,12 @@
    "e2e": {
     "core": [
      "TestFlowGeneratedTitle"
+    ],
+    "web": [
+     "the title button generates a title with claude -p"
     ]
    },
    "e2e_todo": [
-    "web",
     "android",
     "tui"
    ]
@@ -501,10 +519,12 @@
     ],
     "tui": [
      "TestTUIListAndTranscript"
+    ],
+    "web": [
+     "a session put into a project from the menu, and the project's note saved from its band"
     ]
    },
    "e2e_todo": [
-    "web",
     "android"
    ]
   },
@@ -561,10 +581,12 @@
    "e2e": {
     "core": [
      "TestFlowStartOptionsAndNotes"
+    ],
+    "web": [
+     "the common note is edited from the device settings and kept by the host"
     ]
    },
    "e2e_todo": [
-    "web",
     "android",
     "tui"
    ]
@@ -607,10 +629,12 @@
     ],
     "tui": [
      "TestTUIChildren"
+    ],
+    "web": [
+     "a child started with start_session shows in its parent's children pane"
     ]
    },
    "e2e_todo": [
-    "web",
     "android"
    ]
   },
@@ -686,10 +710,12 @@
     ],
     "tui": [
      "TestTUITasks"
+    ],
+    "web": [
+     "a task shows in the task list and is marked done there"
     ]
    },
    "e2e_todo": [
-    "web",
     "android"
    ]
   },
@@ -717,10 +743,12 @@
    "e2e": {
     "core": [
      "TestFlowRestartResumes"
+    ],
+    "web": [
+     "a restart scheduled for when idle shows its bar and is cancelled from it"
     ]
    },
    "e2e_todo": [
-    "web",
     "android",
     "tui",
     "mcp"
@@ -747,10 +775,13 @@
    "notes": {
     "mcp": "never a tool"
    },
-   "e2e": {},
+   "e2e": {
+    "web": [
+     "the update chip opens the update dialog without installing"
+    ]
+   },
    "e2e_todo": [
     "core",
-    "web",
     "android",
     "tui"
    ]
@@ -786,10 +817,12 @@
     ],
     "mcp": [
      "TestFlowLogin"
+    ],
+    "web": [
+     "a logged-out machine's bar signs Claude Code in again"
     ]
    },
    "e2e_todo": [
-    "web",
     "android"
    ]
   },
@@ -818,10 +851,12 @@
    "e2e": {
     "core": [
      "TestFlowSettingsUsageStatusline"
+    ],
+    "web": [
+     "usage figures render for the device"
     ]
    },
    "e2e_todo": [
-    "web",
     "android",
     "tui"
    ]
@@ -851,10 +886,12 @@
    "e2e": {
     "core": [
      "TestFlowSettingsUsageStatusline"
+    ],
+    "web": [
+     "the device's settings are shown read-only"
     ]
    },
    "e2e_todo": [
-    "web",
     "android",
     "tui"
    ]
@@ -880,10 +917,12 @@
    "e2e": {
     "core": [
      "TestFlowDeviceFilesThroughHub"
+    ],
+    "web": [
+     "the file pane lists the session's directory and opens a file"
     ]
    },
    "e2e_todo": [
-    "web",
     "android",
     "mcp"
    ]
@@ -932,14 +971,17 @@
    "e2e": {
     "core": [
      "TestFlowThroughHub",
-     "TestFlowMultiHost"
+     "TestFlowMultiHost",
+     "TestFlowTunnelStaysUp"
     ],
     "mcp": [
      "TestFlowMultiHost"
+    ],
+    "web": [
+     "the devices page lists the device and opens its sessions"
     ]
    },
    "e2e_todo": [
-    "web",
     "android"
    ]
   },

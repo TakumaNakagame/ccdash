@@ -124,3 +124,20 @@ func TestFlowMultiHost(t *testing.T) {
 		t.Errorf("B's rows don't name their host:\n%s", tail(tx, 2000))
 	}
 }
+
+// H3: a newly joined collector keeps its tunnel: no drop once the hub's
+// letter and name are written into hub.json (it used to close ~10 s after
+// the first connection).
+func TestFlowTunnelStaysUp(t *testing.T) {
+	t.Parallel()
+	h := newHub(t)
+	s := newStack(t, joined(h, "steady"))
+	h.online(s.deviceID)
+	time.Sleep(13 * time.Second) // past hubWatch's 10 s check
+	if strings.Contains(s.srvLog.String(), "hub: disconnected") {
+		t.Errorf("the tunnel dropped after joining:\n%s", tail(s.srvLog.String(), 1000))
+	}
+	if code, _ := h.do(http.MethodGet, "/api/d/"+s.deviceID+"/api/sessions", nil); code != 200 {
+		t.Errorf("device unreachable through the hub: %d", code)
+	}
+}

@@ -22,7 +22,9 @@
 - for the portal, **Playwright** (`e2e/web`): `TestWebPortal` puts sessions into the
   states the portal handles (a held approval, a question on claude's screen, a plain
   chat), then runs `npx playwright test` there against the hub with the ids in
-  `CCDASH_*` variables, and checks the collector side afterwards. It needs `npm ci`
+  `CCDASH_*` variables, and checks the collector side afterwards. The sign-in spec
+  gets a second hub with a logged-out machine of its own (`CCDASH_LOGIN_HUB` /
+  `CCDASH_LOGIN_DEV`), since signing in changes the machine for every spec. It needs `npm ci`
   and `npx playwright install chromium` in `e2e/web`; without them it is skipped
   locally and fails in CI (`CCDASH_E2E_WEB=1`, the `e2e-web` job).
 
@@ -43,7 +45,7 @@ debt list is the work queue and only shrinks, and a new feature arrives with its
 flows or with its debt written down.
 
 `go test -v -run TestE2EDebt ./internal/features` prints the count
-(2026-12-04: 43 of 110 cells covered).
+(2026-12-04: 62 of 110 cells covered; every web cell has its Playwright spec).
 
 ## Keeping CI fast
 
@@ -71,6 +73,7 @@ A session does what its prompt says: every line starting with `@` is a step.
 | `@perm <Name> <json>` | a tool call that asks: PermissionRequest hook, then its own `Do you want to proceed?` dialog when nobody decided |
 | `@question <q>\|<opt>\|<opt>` | an AskUserQuestion dialog in the shape `screenAsk` reads; a digit answers |
 | `@mcp <tool> <json>` | a ccdash MCP tool call through `ccdash mcp` |
+| `@statusline <json>` | runs the `statusLine` command from settings.json with the status JSON on stdin (session, cwd, model, plus these fields), as Claude Code refreshes its status line |
 | `@sleep <duration>` | wait |
 | `@exit` | end the process after the turn (SessionEnd) |
 
@@ -122,16 +125,16 @@ Layers: **C** collector + DB (hooks, API), **M** `ccdash mcp`, **H** hub + tunne
 | P0-7 | through the hub: start, approval on the board, decide, type, unread, seen | `TestFlowThroughHub` | ✓ | | ✓ | – | – | |
 | P1-1 | two machines on one hub: peer access, `list_sessions` covers both hosts | `TestFlowMultiHost` | ✓ | ✓ | ✓ | – | – | |
 | P1-2 | AskUserQuestion answered from the screen card | web: question card | ✓ | | ✓ | ✓ | – | |
-| P1-3 | tasks: MCP ↔ portal | – | | | | | | |
-| P1-4 | scheduled restart when idle; hosted sessions resume | – | | | | | | |
-| P1-5 | login expired → banner → sign in again | – | | | | | | |
+| P1-3 | tasks: MCP ↔ portal | web: task list | ✓ | | ✓ | ✓ | – | |
+| P1-4 | scheduled restart when idle; hosted sessions resume | web: restart bar (scheduled and cancelled, never run: the collector is shared) | ✓ | | ✓ | ✓ | – | |
+| P1-5 | login expired → banner → sign in again | `TestFlowLogin`, web: login bar | ✓ | | ✓ | ✓ | – | |
 | P1-6 | image / file upload from the chat reaches claude | – | | | | | | |
 | P1-7 | roles: global / project orchestrator routing | – | | | | | | |
 | P2 | TUI, handoff-mcp, read tokens, OIDC, hub replicas | – | | | | | | |
 
-Counts (2026-12-04): 9 flows end to end through C (+M / H where they apply), 5 of
+Counts (2026-12-04): 12 flows end to end through C (+M / H where they apply), 8 of
 them also in the browser (W), 0 through A / T. Run time ~15 s for the Go flows
-(parallel), ~20 s for the portal.
+(parallel), ~22 s for the 24 portal specs (4 workers; ~11 s per CI shard).
 
 ## Feature × platform
 
@@ -182,6 +185,16 @@ Twins with a shared fixture (identical copies in ccdash-android): `orchtree.json
 `toolhead.json`. Twins without one: `screenAsk` / `screenPrompt` (Go, JS, Kotlin),
 `WAIT_LABEL`, `DIALOG_TOOLS`, `SESSION_PALETTE`.
 
+The portal specs (`e2e/web/tests`): `portal.spec.ts` (list, approval, decisions,
+question, composer), `chat.spec.ts` (one session's chat: NEW / seen, tool headline,
+status line, pin / watch later, titles, projects, children pane, file pane,
+terminal) and `host.spec.ts` (new-session dialog with model / effort, devices,
+settings, common note, tasks, usage, restart, update, login); `helpers.ts` has
+`start()` and friends. Two of them stop short on purpose: the restart spec keeps a
+session busy so the scheduled restart never fires, and cancels it from the bar;
+the update spec makes the page's device list say a release is out (whether one
+is depends on GitHub) and closes the dialog without updating.
+
 ## Found while writing these
 
 - The title came from the transcript on the discovery tick, so a new session was
@@ -189,5 +202,11 @@ Twins with a shared fixture (identical copies in ccdash-android): `orchtree.json
   (only while the row has none).
 - set_status could reach the collector before the turn's own hooks (hook.sh posts in
   the background); harmless for a real claude, which spends a model call first.
+- The e2e collectors look up the newest release on GitHub like a real one
+  (`GET /api/update` refreshes it in the background), so the update state of a
+  test machine depends on the network and the API rate limit.
+- The hub tunnel dropped ~10 s after a collector's first connection: `hubWatch`
+  compared the whole hub.json with the config it dialed, and the collector writes the
+  letter and name the hub sends right after dialing. Fixed (`sameJoin`).
 - `seen_at` / `last_activity` are whole seconds: a turn that starts and ends within
   the second the row was created never shows as NEW.
