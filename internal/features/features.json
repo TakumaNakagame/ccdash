@@ -1,5 +1,5 @@
 {
- "_doc": "Every operator-facing capability, where each client offers it, and the e2e flows that check it. features_test.go fails when a collector / hub route belongs to no entry, when an e2e name points nowhere, or when a platform claimed as yes lacks its mark in that client's code. States: yes, partial (note says what is missing), no (a gap to fill — note says so), n/a (not meant to; note says why).",
+ "_doc": "Every operator-facing capability, where each client offers it, and the e2e flows that check it. features_test.go fails when a collector / hub route belongs to no entry, when an e2e name points nowhere, or when a platform claimed as yes lacks its mark in that client's code. States: yes, partial (note says what is missing), no (a gap to fill — note says so), n/a (not meant to; note says why). e2e: per driver — core (Go flows in internal/e2e), web (Playwright test titles in e2e/web), android (test names in ccdash-android), tui, mcp (Go flows that call the tool through ccdash mcp). Every platform at yes / partial needs its own e2e, and every non-infra feature a core one; a missing one must be listed in e2e_todo (the debt), and a listed one that is covered fails too, so the list only shrinks.",
  "features": [
   {
    "id": "hooks",
@@ -30,10 +30,12 @@
     "tui": "collector input",
     "mcp": "collector input"
    },
-   "e2e": [
-    "TestFlowStartHooksRow",
-    "TestFlowApprovalRelay"
-   ]
+   "e2e": {
+    "core": [
+     "TestFlowStartHooksRow",
+     "TestFlowApprovalRelay"
+    ]
+   }
   },
   {
    "id": "session-list",
@@ -56,10 +58,19 @@
     "mcp": "list_sessions",
     "android": "/api/board"
    },
-   "e2e": [
-    "TestFlowStartHooksRow",
-    "TestFlowThroughHub",
-    "web: the session list shows a session under its project band"
+   "e2e": {
+    "core": [
+     "TestFlowStartHooksRow",
+     "TestFlowThroughHub"
+    ],
+    "web": [
+     "the session list shows a session under its project band"
+    ]
+   },
+   "e2e_todo": [
+    "android",
+    "tui",
+    "mcp"
    ]
   },
   {
@@ -80,9 +91,17 @@
     "tui": "MarkSeen",
     "mcp": "mark_seen"
    },
-   "e2e": [
-    "TestFlowStartHooksRow",
-    "TestFlowThroughHub"
+   "e2e": {
+    "core": [
+     "TestFlowStartHooksRow",
+     "TestFlowThroughHub"
+    ]
+   },
+   "e2e_todo": [
+    "web",
+    "android",
+    "tui",
+    "mcp"
    ]
   },
   {
@@ -102,9 +121,18 @@
     "tui": "LoadTail",
     "mcp": "get_session"
    },
-   "e2e": [
-    "TestFlowTypeIntoSession",
-    "web: text sent from the chat composer reaches claude"
+   "e2e": {
+    "core": [
+     "TestFlowTypeIntoSession"
+    ],
+    "web": [
+     "text sent from the chat composer reaches claude"
+    ]
+   },
+   "e2e_todo": [
+    "android",
+    "tui",
+    "mcp"
    ]
   },
   {
@@ -125,7 +153,12 @@
     "tui": "the right pane shows tool calls in the older form",
     "mcp": "get_session returns raw entries"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android"
+   ]
   },
   {
    "id": "approvals",
@@ -148,10 +181,18 @@
    "notes": {
     "mcp": "never: no tool answers approvals"
    },
-   "e2e": [
-    "TestFlowApprovalRelay",
-    "TestFlowThroughHub",
-    "web: an approval card in the chat lets the tool run"
+   "e2e": {
+    "core": [
+     "TestFlowApprovalRelay",
+     "TestFlowThroughHub"
+    ],
+    "web": [
+     "an approval card in the chat lets the tool run"
+    ]
+   },
+   "e2e_todo": [
+    "android",
+    "tui"
    ]
   },
   {
@@ -173,8 +214,15 @@
     "tui": "shown in the live pane; answered by typing there, no cards",
     "mcp": "never: no tool answers a dialog"
    },
-   "e2e": [
-    "web: a question on claude's screen is answered from its card"
+   "e2e": {
+    "web": [
+     "a question on claude's screen is answered from its card"
+    ]
+   },
+   "e2e_todo": [
+    "core",
+    "android",
+    "tui"
    ]
   },
   {
@@ -195,10 +243,18 @@
     "mcp": "start_session",
     "android": "/pty/start"
    },
-   "e2e": [
-    "TestFlowStartHooksRow",
-    "TestFlowTypeIntoSession",
-    "TestFlowThroughHub"
+   "e2e": {
+    "core": [
+     "TestFlowStartHooksRow",
+     "TestFlowTypeIntoSession",
+     "TestFlowThroughHub"
+    ]
+   },
+   "e2e_todo": [
+    "web",
+    "android",
+    "tui",
+    "mcp"
    ]
   },
   {
@@ -220,7 +276,12 @@
     "tui": "fullscreen attach uses the collector's stream directly",
     "mcp": "no terminals"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android"
+   ]
   },
   {
    "id": "start-options",
@@ -241,7 +302,13 @@
    "notes": {
     "tui": "n starts with the default model and effort only"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "mcp"
+   ]
   },
   {
    "id": "declared-status",
@@ -261,9 +328,20 @@
     "mcp": "set_status",
     "android": "WAIT_LABEL"
    },
-   "e2e": [
-    "TestFlowDeclaredStatus",
-    "web: the decisions page lists what waits on the operator"
+   "e2e": {
+    "core": [
+     "TestFlowDeclaredStatus"
+    ],
+    "web": [
+     "the decisions page lists what waits on the operator"
+    ],
+    "mcp": [
+     "TestFlowDeclaredStatus"
+    ]
+   },
+   "e2e_todo": [
+    "android",
+    "tui"
    ]
   },
   {
@@ -286,7 +364,12 @@
     "tui": "not shown",
     "mcp": "not needed"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android"
+   ]
   },
   {
    "id": "organize",
@@ -312,7 +395,14 @@
     "mcp": "set_later",
     "android": "\"later\""
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "tui",
+    "mcp"
+   ]
   },
   {
    "id": "titles",
@@ -333,7 +423,13 @@
    "notes": {
     "mcp": "set_title sets one by hand"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "tui"
+   ]
   },
   {
    "id": "projects",
@@ -361,9 +457,19 @@
    "notes": {
     "tui": "notes and directory only through `ccdash brief`"
    },
-   "e2e": [
-    "TestFlowStartHooksRow",
-    "TestFlowStartSessionChild"
+   "e2e": {
+    "core": [
+     "TestFlowStartHooksRow",
+     "TestFlowStartSessionChild"
+    ],
+    "mcp": [
+     "TestFlowStartSessionChild"
+    ]
+   },
+   "e2e_todo": [
+    "web",
+    "android",
+    "tui"
    ]
   },
   {
@@ -386,7 +492,11 @@
     "android": "gap",
     "tui": "gap"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "mcp"
+   ]
   },
   {
    "id": "common-brief",
@@ -409,7 +519,13 @@
     "tui": "through `ccdash brief`",
     "mcp": "never: only people write the notes"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "tui"
+   ]
   },
   {
    "id": "orchestrator",
@@ -438,9 +554,20 @@
    "notes": {
     "tui": "tree, children window and role badge; no brief / message view, roles through `ccdash role`"
    },
-   "e2e": [
-    "TestFlowStartSessionChild",
-    "TestFlowTellStoppedChild"
+   "e2e": {
+    "core": [
+     "TestFlowStartSessionChild",
+     "TestFlowTellStoppedChild"
+    ],
+    "mcp": [
+     "TestFlowStartSessionChild",
+     "TestFlowTellStoppedChild"
+    ]
+   },
+   "e2e_todo": [
+    "web",
+    "android",
+    "tui"
    ]
   },
   {
@@ -462,9 +589,18 @@
     "tui": "the children window covers one orchestrator's subtree",
     "mcp": "my_sessions covers the caller's children"
    },
-   "e2e": [
-    "web: the decisions page lists what waits on the operator",
-    "TestFlowThroughHub"
+   "e2e": {
+    "core": [
+     "TestFlowThroughHub"
+    ],
+    "web": [
+     "the decisions page lists what waits on the operator"
+    ]
+   },
+   "e2e_todo": [
+    "android",
+    "tui",
+    "mcp"
    ]
   },
   {
@@ -493,7 +629,14 @@
     "mcp": "list_tasks",
     "android": "/api/tasks"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "tui",
+    "mcp"
+   ]
   },
   {
    "id": "restart",
@@ -516,7 +659,14 @@
     "mcp": "schedule_restart",
     "android": "/api/restart"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "tui",
+    "mcp"
+   ]
   },
   {
    "id": "update",
@@ -539,7 +689,13 @@
    "notes": {
     "mcp": "never a tool"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "tui"
+   ]
   },
   {
    "id": "login",
@@ -566,7 +722,13 @@
     "tui": "gap: no banner, no sign-in",
     "mcp": "overview reports it; signing in is never a tool"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "mcp"
+   ]
   },
   {
    "id": "usage",
@@ -590,7 +752,13 @@
    "notes": {
     "mcp": "not offered"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "tui"
+   ]
   },
   {
    "id": "settings",
@@ -614,7 +782,13 @@
     "android": "read-only view",
     "mcp": "never"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "tui"
+   ]
   },
   {
    "id": "device-files",
@@ -634,7 +808,13 @@
     "tui": "gap: none of these",
     "mcp": "open_file only"
    },
-   "e2e": []
+   "e2e": {},
+   "e2e_todo": [
+    "core",
+    "web",
+    "android",
+    "mcp"
+   ]
   },
   {
    "id": "hub-portal",
@@ -677,9 +857,18 @@
     "tui": "the TUI is per machine",
     "mcp": "list_hosts reads the devices"
    },
-   "e2e": [
-    "TestFlowThroughHub",
-    "TestFlowMultiHost"
+   "e2e": {
+    "core": [
+     "TestFlowThroughHub",
+     "TestFlowMultiHost"
+    ],
+    "mcp": [
+     "TestFlowMultiHost"
+    ]
+   },
+   "e2e_todo": [
+    "web",
+    "android"
    ]
   },
   {
@@ -705,7 +894,7 @@
     "tui": "infrastructure",
     "mcp": "infrastructure"
    },
-   "e2e": []
+   "e2e": {}
   }
  ]
 }

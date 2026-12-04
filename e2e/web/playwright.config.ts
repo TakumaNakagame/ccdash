@@ -7,8 +7,9 @@ export default defineConfig({
   testDir: "./tests",
   timeout: 60_000,
   expect: { timeout: 20_000 },
-  fullyParallel: false,
-  workers: 1,
+  // Every spec starts its own sessions, so they run side by side.
+  fullyParallel: true,
+  workers: Number(process.env.PW_WORKERS || 4),
   retries: 0,
   use: {
     baseURL: process.env.CCDASH_HUB,

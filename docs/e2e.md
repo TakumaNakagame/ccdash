@@ -27,6 +27,35 @@ Every test gets its own `HOME`, state dir and port (`CCDASH_PORT`, read by
 `~/.claude/settings.json`. The tests run in parallel; the package takes ~15 s.
 `go test -short` skips them. CI runs them with the rest of `go test ./...`.
 
+## Enough e2e: the ratchet
+
+"Enough" is a rule, checked by `TestE2EDebt` in `internal/features`: every feature
+needs a **core** flow (Go, `internal/e2e`) unless it is infrastructure, and every
+client marked yes / partial needs a flow on **its own driver** — `web` (Playwright
+title), `android` (a ccdash-android test), `tui`, `mcp` (a Go flow calling the tool
+through `ccdash mcp`). A cell without one must be listed in the feature's
+`e2e_todo`; a listed cell that gained a flow fails until it is taken off. So the
+debt list is the work queue and only shrinks, and a new feature arrives with its
+flows or with its debt written down.
+
+`go test -v -run TestE2EDebt ./internal/features` prints the count
+(2026-12-04: 21 of 111 cells covered).
+
+## Keeping CI fast
+
+The jobs run side by side (`.github/workflows/ci.yml`), so the wall time is the
+slowest job, not the sum:
+
+- `test`: vet, `go test ./... -short` (every e2e flow skips under `-short`), build;
+- `e2e` × 3: `scripts/e2e-shard.sh i 3` deals the Go flows out round-robin by name;
+  inside a shard they run in parallel (`t.Parallel`, each its own HOME and port);
+- `e2e-web` × 2: Playwright's `--shard`, 4 specs at a time per shard (every spec
+  starts its own sessions through the hub, so they don't collide).
+
+When a job gets slow, raise its shard count. A newer push cancels a PR's running
+CI. Releases (`release.yml`, on a tag) don't wait for CI at all; what e2e time
+delays is the merge.
+
 ## Writing a flow
 
 A session does what its prompt says: every line starting with `@` is a step.

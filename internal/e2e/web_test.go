@@ -20,8 +20,15 @@ func webDir() string {
 // browser.
 // Needs `npm ci` in e2e/web (and its browser); skipped without it unless
 // CCDASH_E2E_WEB=1 (CI), where that is a failure.
+//
+// The web specs are sharded by Playwright itself (CCDASH_WEB_SHARD=i/n →
+// --shard) and run with PW_WORKERS workers (default 4): every spec makes
+// its own sessions, so they don't collide.
 func TestWebPortal(t *testing.T) {
 	t.Parallel()
+	if testing.Short() {
+		t.Skip("e2e: skipped with -short")
+	}
 	if _, err := os.Stat(filepath.Join(webDir(), "node_modules", "@playwright", "test")); err != nil {
 		if os.Getenv("CCDASH_E2E_WEB") == "1" {
 			t.Fatal("e2e/web has no node_modules: run npm ci there")
@@ -32,7 +39,11 @@ func TestWebPortal(t *testing.T) {
 	s := newStack(t, joined(h, "web-dev"))
 	h.online(s.deviceID)
 
-	cmd := exec.Command("npx", "playwright", "test", "--reporter=line")
+	args := []string{"playwright", "test", "--reporter=line"}
+	if sh := os.Getenv("CCDASH_WEB_SHARD"); sh != "" {
+		args = append(args, "--shard="+sh)
+	}
+	cmd := exec.Command("npx", args...)
 	cmd.Dir = webDir()
 	cmd.Env = append(os.Environ(),
 		"CCDASH_HUB="+h.url, "CCDASH_DEV="+s.deviceID, "CCDASH_WORK="+s.work(),

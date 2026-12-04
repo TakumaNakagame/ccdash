@@ -89,11 +89,18 @@ func joined(h *hubProc, name string) stackOpt {
 	return func(s *stack) { s.hub, s.deviceName = h, name }
 }
 
-func newStack(t *testing.T, opts ...stackOpt) *stack {
+// inShard skips the e2e tests under -short. (CI splits them into shards
+// with scripts/e2e-shard.sh, which picks tests by name.)
+func inShard(t *testing.T) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("e2e: skipped with -short")
 	}
+}
+
+func newStack(t *testing.T, opts ...stackOpt) *stack {
+	t.Helper()
+	inShard(t)
 	home := t.TempDir()
 	s := &stack{t: t, home: home, port: freePort(t), srvLog: &bytes.Buffer{}}
 	s.argsLog = filepath.Join(home, "claude-args.log")
@@ -409,9 +416,7 @@ type hubProc struct {
 
 func newHub(t *testing.T) *hubProc {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("e2e: skipped with -short")
-	}
+	inShard(t)
 	home := t.TempDir()
 	port := freePort(t)
 	h := &hubProc{t: t, url: fmt.Sprintf("http://127.0.0.1:%d", port), log: &bytes.Buffer{}}

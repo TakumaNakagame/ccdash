@@ -8,6 +8,16 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR cancels the run still going.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The jobs run side by side, so the wall time is the slowest one, not the
+# sum: unit tests (-short skips every e2e flow), the Go e2e flows dealt
+# into shards, and the portal's Playwright specs in shards of their own.
+# More e2e → more shards, not a longer run. Releases (release.yml, on a
+# tag) don't wait for any of this.
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -20,15 +30,36 @@ jobs:
       - name: vet
         run: go vet ./...
       - name: test
-        run: go test ./... -count=1
+        run: go test ./... -short -count=1
       - name: build
         run: go build ./...
 
-  # The portal in a real browser: internal/e2e TestWebPortal sets up the
-  # stack (collector + hub + fakeclaude) and runs the Playwright specs in
-  # e2e/web against it. CCDASH_E2E_WEB=1 makes a missing setup a failure.
+  # The Go e2e flows (internal/e2e): real ccdash binary, hooks, hub and
+  # fakeclaude. scripts/e2e-shard.sh deals the tests out by name.
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: e2e shard ${{ matrix.shard }}/3
+        run: sh scripts/e2e-shard.sh ${{ matrix.shard }} 3 -v
+
+  # The portal in a real browser: internal/e2e TestWebPortal sets up hub +
+  # collector + fakeclaude and runs the Playwright specs in e2e/web against
+  # it, sharded by Playwright, PW_WORKERS specs at a time per shard.
   e2e-web:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -45,13 +76,15 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: portal e2e
+      - name: portal e2e shard ${{ matrix.shard }}/2
         env:
           CCDASH_E2E_WEB: "1"
-        run: go test ./internal/e2e/ -run TestWebPortal -count=1 -v
+          CCDASH_WEB_SHARD: ${{ matrix.shard }}/2
+          PW_WORKERS: "4"
+        run: go test ./internal/e2e/ -run '^TestWebPortal$' -count=1 -v
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.shard }}
           path: e2e/web/test-results/
           retention-days: 7
