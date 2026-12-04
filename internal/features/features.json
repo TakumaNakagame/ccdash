@@ -71,11 +71,11 @@
     ],
     "tui": [
      "TestTUIListAndTranscript"
+    ],
+    "android": [
+     "sessionListShowsSession"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "seen",
@@ -138,10 +138,12 @@
     ],
     "tui": [
      "TestTUIListAndTranscript"
+    ],
+    "android": [
+     "composerReachesClaude"
     ]
    },
    "e2e_todo": [
-    "android",
     "mcp"
    ]
   },
@@ -204,11 +206,11 @@
     ],
     "tui": [
      "TestTUIApproval"
+    ],
+    "android": [
+     "approvalFromChat"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "screen-prompts",
@@ -235,10 +237,12 @@
     ],
     "core": [
      "TestFlowScreenQuestion"
+    ],
+    "android": [
+     "questionFromScreen"
     ]
    },
    "e2e_todo": [
-    "android",
     "tui"
    ]
   },
@@ -271,10 +275,12 @@
     ],
     "web": [
      "a session started from the new-session dialog runs and opens its chat"
+    ],
+    "android": [
+     "composerReachesClaude"
     ]
    },
    "e2e_todo": [
-    "android",
     "tui"
    ]
   },
@@ -371,11 +377,11 @@
     ],
     "tui": [
      "TestTUIDeclaredStatus"
+    ],
+    "android": [
+     "inboxListsWaiting"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "statusline",
@@ -522,11 +528,11 @@
     ],
     "web": [
      "a session put into a project from the menu, and the project's note saved from its band"
+    ],
+    "android": [
+     "sessionListShowsSession"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "project-rename",
@@ -669,11 +675,11 @@
     ],
     "tui": [
      "TestTUIChildren"
+    ],
+    "android": [
+     "inboxListsWaiting"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "tasks",

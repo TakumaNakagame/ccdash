@@ -50,7 +50,7 @@ debt list is the work queue and only shrinks, and a new feature arrives with its
 flows or with its debt written down.
 
 `go test -v -run TestE2EDebt ./internal/features` prints the count
-(2026-12-04: 62 of 110 cells covered; every web cell has its Playwright spec).
+(2026-12-04: 79 of 110 cells covered; every web cell has its Playwright spec, the Android app has 5 flows).
 
 ## Keeping CI fast
 
