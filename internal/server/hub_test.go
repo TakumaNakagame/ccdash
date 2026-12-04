@@ -280,3 +280,19 @@ func TestHubAllowedLoginNotForPeers(t *testing.T) {
 		}
 	}
 }
+
+// TestSameJoin: the identity the hub sends (letter, name) doesn't count as
+// a new join; a new hub or token does.
+func TestSameJoin(t *testing.T) {
+	base := hubcfg.Config{URL: "https://hub", Token: "ccdh_a"}
+	named := base
+	named.Letter, named.Name = "B", "LXC132"
+	if !sameJoin(base, named) {
+		t.Error("letter / name made it a different join")
+	}
+	for _, c := range []hubcfg.Config{{URL: "https://other", Token: "ccdh_a"}, {URL: "https://hub", Token: "ccdh_b"}} {
+		if sameJoin(base, c) {
+			t.Errorf("%+v counted as the same join", c)
+		}
+	}
+}

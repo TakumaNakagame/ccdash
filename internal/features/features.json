@@ -971,7 +971,8 @@
    "e2e": {
     "core": [
      "TestFlowThroughHub",
-     "TestFlowMultiHost"
+     "TestFlowMultiHost",
+     "TestFlowTunnelStaysUp"
     ],
     "mcp": [
      "TestFlowMultiHost"

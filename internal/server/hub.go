@@ -118,6 +118,12 @@ func (s *Server) hubServeOnce(ctx context.Context, cfg hubcfg.Config) error {
 
 // hubWatch closes the tunnel when ctx ends or the operator leaves / turns
 // the hub off, so a disabled hub stops reaching this machine within ~10 s.
+// sameJoin reports whether two hub configs are the same join (hub and
+// device token). The letter and name aren't part of it: the collector
+// writes them itself right after dialing (hubcfg.SetIdentity), and comparing
+// them made every first connection drop ~10 s later.
+func sameJoin(a, b hubcfg.Config) bool { return a.URL == b.URL && a.Token == b.Token }
+
 func (s *Server) hubWatch(ctx context.Context, sess *yamux.Session, cfg hubcfg.Config, stop <-chan struct{}) {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
@@ -130,7 +136,7 @@ func (s *Server) hubWatch(ctx context.Context, sess *yamux.Session, cfg hubcfg.C
 			return
 		case <-t.C:
 			cur, err := hubcfg.Load()
-			if err != nil || cur != cfg || !s.hubEnabled(ctx) {
+			if err != nil || !sameJoin(cur, cfg) || !s.hubEnabled(ctx) {
 				_ = sess.Close()
 				return
 			}
