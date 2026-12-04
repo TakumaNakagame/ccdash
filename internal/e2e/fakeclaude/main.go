@@ -53,6 +53,9 @@ import (
 	"golang.org/x/term"
 )
 
+// thinkTime stands for the model call before a tool call.
+const thinkTime = 250 * time.Millisecond
+
 type fake struct {
 	sid, cwd, model, mode, claudeDir, transcript string
 	pid                                          int
@@ -262,6 +265,10 @@ func (f *fake) step(l string) {
 	case "@question":
 		f.question(strings.Split(rest, "|"))
 	case "@mcp":
+		// A real claude spends at least a model call before a tool call;
+		// without that pause the MCP call could reach the collector before
+		// this turn's hooks (hook.sh posts them in the background).
+		time.Sleep(thinkTime)
 		name, in, _ := strings.Cut(rest, " ")
 		f.mcp(name, rawJSON(in))
 	case "@sleep":
