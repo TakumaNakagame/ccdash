@@ -71,11 +71,23 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: e2e/web/package-lock.json
+      # The browser download is most of this job's time: keep it between
+      # runs, keyed by the lock file (= the Playwright version).
+      - name: playwright browser cache
+        id: pwcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('e2e/web/package-lock.json') }}
       - name: install playwright
         working-directory: e2e/web
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          if [ "${{ steps.pwcache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
       - name: portal e2e shard ${{ matrix.shard }}/2
         env:
           CCDASH_E2E_WEB: "1"
