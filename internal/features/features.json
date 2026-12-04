@@ -59,7 +59,7 @@
    "e2e": [
     "TestFlowStartHooksRow",
     "TestFlowThroughHub",
-    "web: the session list shows the sessions and their project"
+    "web: the session list shows a session under its project band"
    ]
   },
   {
