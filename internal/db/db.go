@@ -1285,6 +1285,17 @@ func (d *DB) SweepRunningTitles(ctx context.Context) error {
 	return err
 }
 
+// SetTitleIfEmpty gives a session its auto-derived title when it has none
+// yet (the first prompt, from the UserPromptSubmit hook). It never replaces
+// one: discovery keeps the transcript's first prompt there.
+func (d *DB) SetTitleIfEmpty(ctx context.Context, sessionID, title string) error {
+	if title == "" {
+		return nil
+	}
+	_, err := d.sql.ExecContext(ctx, `UPDATE sessions SET title = ? WHERE session_id = ? AND COALESCE(title,'') = ''`, title, sessionID)
+	return err
+}
+
 func (d *DB) ListEvents(ctx context.Context, sessionID string, limit int) ([]model.Event, error) {
 	if limit <= 0 {
 		limit = 200

@@ -477,6 +477,12 @@ func commandTitle(line []byte) string {
 	return redact.String(strings.TrimSpace(name))
 }
 
+// CleanTitle is the title a typed prompt gives a session: its first line,
+// pasted-content markers dropped, secrets masked; "" for text Claude Code
+// injects as a user turn. The hook path uses it so a new session is titled
+// at its first prompt instead of at the next discovery scan.
+func CleanTitle(s string) string { return cleanTitle(s) }
+
 var pastedMarker = regexp.MustCompile(`</?pasted_content id="[^"]*">`)
 
 func cleanTitle(s string) string {

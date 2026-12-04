@@ -68,11 +68,13 @@
     ],
     "mcp": [
      "TestFlowMultiHost"
+    ],
+    "tui": [
+     "TestTUIListAndTranscript"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -131,11 +133,13 @@
     ],
     "web": [
      "text sent from the chat composer reaches claude"
+    ],
+    "tui": [
+     "TestTUIListAndTranscript"
     ]
    },
    "e2e_todo": [
     "android",
-    "tui",
     "mcp"
    ]
   },
@@ -192,11 +196,13 @@
     ],
     "web": [
      "an approval card in the chat lets the tool run"
+    ],
+    "tui": [
+     "TestTUIApproval"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -350,11 +356,13 @@
     ],
     "mcp": [
      "TestFlowDeclaredStatus"
+    ],
+    "tui": [
+     "TestTUIDeclaredStatus"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -417,12 +425,14 @@
     ],
     "mcp": [
      "TestFlowOrganizeViaMCP"
+    ],
+    "tui": [
+     "TestTUIOrganize"
     ]
    },
    "e2e_todo": [
     "web",
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -488,12 +498,14 @@
     ],
     "mcp": [
      "TestFlowStartSessionChild"
+    ],
+    "tui": [
+     "TestTUIListAndTranscript"
     ]
    },
    "e2e_todo": [
     "web",
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -592,12 +604,14 @@
     "mcp": [
      "TestFlowStartSessionChild",
      "TestFlowTellStoppedChild"
+    ],
+    "tui": [
+     "TestTUIChildren"
     ]
    },
    "e2e_todo": [
     "web",
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -628,11 +642,13 @@
     ],
     "mcp": [
      "TestFlowStartSessionChild"
+    ],
+    "tui": [
+     "TestTUIChildren"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -667,12 +683,14 @@
     ],
     "mcp": [
      "TestFlowTasks"
+    ],
+    "tui": [
+     "TestTUITasks"
     ]
    },
    "e2e_todo": [
     "web",
-    "android",
-    "tui"
+    "android"
    ]
   },
   {

@@ -15,6 +15,10 @@
 - for hub flows, a real **`ccdash hub serve --no-auth`** on loopback with the
   collector joined (`ccdash hub join`), so requests go hub → tunnel → collector.
 
+- for the TUI, the real **`ccdash` TUI in a pseudo terminal** (`s.openTUI()` in
+  `tui_test.go`): its output goes through the same vt emulator the collector uses for
+  hosted claudes, so a test reads the screen as text (`tui.see(...)`) and types keys
+  (`tui.press(...)`, `tui.selectRow(title)`);
 - for the portal, **Playwright** (`e2e/web`): `TestWebPortal` puts sessions into the
   states the portal handles (a held approval, a question on claude's screen, a plain
   chat), then runs `npx playwright test` there against the hub with the ids in
@@ -180,8 +184,10 @@ Twins with a shared fixture (identical copies in ccdash-android): `orchtree.json
 
 ## Found while writing these
 
-- The title comes from the transcript on the discovery tick, so a new session is
-  untitled in every list for up to ~10 s (the UserPromptSubmit hook carries the
-  prompt but doesn't set it).
+- The title came from the transcript on the discovery tick, so a new session was
+  untitled in every list for up to ~10 s — fixed: the UserPromptSubmit hook sets it
+  (only while the row has none).
+- set_status could reach the collector before the turn's own hooks (hook.sh posts in
+  the background); harmless for a real claude, which spends a model call first.
 - `seen_at` / `last_activity` are whole seconds: a turn that starts and ends within
   the second the row was created never shows as NEW.
