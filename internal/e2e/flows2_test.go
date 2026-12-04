@@ -22,8 +22,9 @@ func (s *stack) runTurn(key, id string, lines ...string) string {
 	marker := "turn-done-" + randName()
 	lines = append(lines, "@say "+marker)
 	s.input(key, map[string]any{"text": strings.Join(lines, "\n"), "submit": true})
+	// The marker is in the prompt too: wait for claude to have said it.
 	eventually(s.t, 30*time.Second, "turn "+marker, func() bool {
-		return strings.Contains(s.transcriptText(id), marker)
+		return strings.Contains(s.transcriptText(id), `"text":"`+marker+`"`)
 	})
 	return s.transcriptText(id)
 }
