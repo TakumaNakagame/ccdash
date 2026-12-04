@@ -1,0 +1,115 @@
+# End-to-end tests
+
+`internal/e2e` runs ccdash the way a machine runs it, with no real Claude Code:
+
+- the **real `ccdash` binary** as the collector (`ccdash server`), with the hooks
+  `ccdash install-hooks` writes (`hook.sh` for the fire-and-forget events, the
+  blocking HTTP hook for PermissionRequest);
+- **`fakeclaude`** (`internal/e2e/fakeclaude`) installed as `claude` on `PATH`, so the
+  collector's PTY spawns (`$SHELL -i -c claude …`) start it. It writes
+  `~/.claude/sessions/<pid>.json` and the transcript, runs the hooks from
+  `~/.claude/settings.json` the way Claude Code does, obeys a PermissionRequest
+  decision, draws its dialogs on the terminal, reads typed input, and calls ccdash's
+  MCP tools by running `ccdash mcp` as its child (so the caller lookup by parent PID
+  is the real one);
+- for hub flows, a real **`ccdash hub serve --no-auth`** on loopback with the
+  collector joined (`ccdash hub join`), so requests go hub → tunnel → collector.
+
+Every test gets its own `HOME`, state dir and port (`CCDASH_PORT`, read by
+`internal/paths.DefaultPort`), so it never touches the operator's collector or
+`~/.claude/settings.json`. The tests run in parallel; the package takes ~15 s.
+`go test -short` skips them. CI runs them with the rest of `go test ./...`.
+
+## Writing a flow
+
+A session does what its prompt says: every line starting with `@` is a step.
+
+| step | what fakeclaude does |
+|---|---|
+| `@say <text>` | an assistant reply |
+| `@tool <Name> <json>` | a tool call that needs no permission (Pre/PostToolUse hooks) |
+| `@perm <Name> <json>` | a tool call that asks: PermissionRequest hook, then its own `Do you want to proceed?` dialog when nobody decided |
+| `@question <q>\|<opt>\|<opt>` | an AskUserQuestion dialog in the shape `screenAsk` reads; a digit answers |
+| `@mcp <tool> <json>` | a ccdash MCP tool call through `ccdash mcp` |
+| `@sleep <duration>` | wait |
+| `@exit` | end the process after the turn (SessionEnd) |
+
+`claude auth status --json` answers logged in (`FAKECLAUDE_LOGGED_OUT=1` → logged out).
+Every command line fakeclaude gets is appended to `$FAKECLAUDE_ARGS_LOG`.
+
+The helpers in `stack_test.go`: `newStack(t, joined(hub, name))`, `s.start(req)` (POST
+`/pty/start`), `s.sessionOfPTY(key)`, `s.sessions()`, `s.transcriptText(id)`,
+`s.input(key, body)`, `newHub(t)`, `h.do` / `h.getJSON`, `h.online(id)`,
+`eventually(...)`. A failing test logs every PTY's screen, the claude command lines,
+the files under `~/.claude`, the session rows and the collector / hub output.
+
+## Flows
+
+The yardstick: which of the operator's flows run end to end, through which layers.
+Layers: **C** collector + DB (hooks, API), **M** `ccdash mcp`, **H** hub + tunnel,
+**W** the portal in a browser, **A** the Android app, **T** the TUI.
+✓ = covered by an e2e test, – = not yet.
+
+| # | flow | test | C | M | H | W | A | T |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| P0-1 | a started session's hooks make its row: idle, unread, project, title; seen clears NEW | `TestFlowStartHooksRow` | ✓ | | | – | – | – |
+| P0-2 | a tool call asking permission is held, decided through the API, claude goes on | `TestFlowApprovalRelay` | ✓ | | | – | – | – |
+| P0-3 | typed text (the chat composer) becomes the next prompt | `TestFlowTypeIntoSession` | ✓ | | | – | – | |
+| P0-4 | `set_status answer` → needs you with the note; the next prompt clears it | `TestFlowDeclaredStatus` | ✓ | ✓ | | – | – | – |
+| P0-5 | `start_session` makes a child with the caller as parent, project, kept brief; `my_sessions` lists it | `TestFlowStartSessionChild` | ✓ | ✓ | | – | – | |
+| P0-6 | `tell_session` to a stopped child resumes it with the `[ccdash 伝言]` message | `TestFlowTellStoppedChild` | ✓ | ✓ | | – | – | |
+| P0-7 | through the hub: start, approval on the board, decide, type, unread, seen | `TestFlowThroughHub` | ✓ | | ✓ | – | – | |
+| P1-1 | two machines on one hub: peer access, `list_sessions` covers both hosts | `TestFlowMultiHost` | ✓ | ✓ | ✓ | – | – | |
+| P1-2 | AskUserQuestion answered from the screen card | – | | | | | | |
+| P1-3 | tasks: MCP ↔ portal | – | | | | | | |
+| P1-4 | scheduled restart when idle; hosted sessions resume | – | | | | | | |
+| P1-5 | login expired → banner → sign in again | – | | | | | | |
+| P1-6 | image / file upload from the chat reaches claude | – | | | | | | |
+| P1-7 | roles: global / project orchestrator routing | – | | | | | | |
+| P2 | TUI, handoff-mcp, read tokens, OIDC, hub replicas | – | | | | | | |
+
+Counts (2026-12-04): 8 flows end to end through C (+M / H where they apply), 0
+through W / A / T. Run time ~15 s (parallel).
+
+## Feature × platform
+
+What each client offers (from the routes each one calls and the twin functions it
+has; 2026-12-04). ○ has it · × missing · △ partly / differs · ― not meant to.
+
+| feature | Web | Android | TUI | MCP |
+|---|:-:|:-:|:-:|:-:|
+| approvals (allow / deny) | ○ | ○ | ○ | ― |
+| AskUserQuestion answer card | ○ | ○ | △ read only | ― |
+| tool-call headline (`toolHead`) | ○ | ○ | × | ― |
+| declared status labels | ○ | ○ | ○ | ○ |
+| login expired / sign in again | ○ | ○ | × | ○ |
+| self-update | ○ | ○ | ○ | ― |
+| scheduled restart | ○ | ○ | ○ | ○ |
+| roles, children | ○ | ○ | ○ | ○ |
+| decisions inbox | ○ | ○ | △ children window | △ `my_sessions` |
+| brief / messages view | ○ | ○ | × | ○ |
+| tasks | ○ | ○ | ○ | ○ |
+| projects: set, color, order, notes, dir | ○ | ○ | △ notes / dir via CLI | ○ |
+| project rename | × | × | × | ○ |
+| pin, watch later, seen, archive, grid, color | ○ | ○ | ○ | ○ |
+| model / effort at start | ○ | ○ | × | ○ |
+| stop / resume / restart a session | ○ | ○ | △ no stop | ○ |
+| upload image / file | ○ | ○ | × | ― |
+| files Claude sent | ○ | ○ | × | ― |
+| `! command` | ○ | ○ | ○ | ― |
+| subagents, diff review, status line | ○ | ○ | × | ― |
+| file pane (`/hub/fs`) | ○ | × | × | ○ `open_file` |
+| slash completion, terminal, push | ○ | ○ | ○ | ― |
+| device management | ○ | ○ | ― | ― |
+
+Twins with a shared fixture (identical copies in ccdash-android): `orchtree.json`,
+`toolhead.json`. Twins without one: `screenAsk` / `screenPrompt` (Go, JS, Kotlin),
+`WAIT_LABEL`, `DIALOG_TOOLS`, `SESSION_PALETTE`.
+
+## Found while writing these
+
+- The title comes from the transcript on the discovery tick, so a new session is
+  untitled in every list for up to ~10 s (the UserPromptSubmit hook carries the
+  prompt but doesn't set it).
+- `seen_at` / `last_activity` are whole seconds: a turn that starts and ends within
+  the second the row was created never shows as NEW.
