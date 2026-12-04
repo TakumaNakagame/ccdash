@@ -297,10 +297,8 @@ func (f *fake) question(parts []string) {
 	in, _ := json.Marshal(map[string]any{"questions": []any{map[string]any{
 		"question": q, "header": "Q", "options": optObjs, "multiSelect": false,
 	}}})
-	f.entry("assistant", map[string]any{
-		"role": "assistant", "model": f.model, "id": "msg_" + randHex(8),
-		"content": []any{map[string]any{"type": "tool_use", "id": id, "name": "AskUserQuestion", "input": json.RawMessage(in)}},
-	}, nil)
+	// Like Claude Code, the question reaches the transcript only once it
+	// is answered; until then it is only on the screen.
 	base := map[string]any{"tool_name": "AskUserQuestion", "tool_input": json.RawMessage(in), "tool_use_id": id}
 	f.hook("PreToolUse", base, "AskUserQuestion")
 	f.hookDecision("PermissionRequest", map[string]any{"tool_name": "AskUserQuestion", "tool_input": json.RawMessage(in)}, "AskUserQuestion")
@@ -327,6 +325,10 @@ func (f *fake) question(parts []string) {
 			}
 		}
 	}
+	f.entry("assistant", map[string]any{
+		"role": "assistant", "model": f.model, "id": "msg_" + randHex(8),
+		"content": []any{map[string]any{"type": "tool_use", "id": id, "name": "AskUserQuestion", "input": json.RawMessage(in)}},
+	}, nil)
 	res := map[string]any{"questions": json.RawMessage(in), "answers": map[string]string{q: answer}}
 	f.toolResult(id, fmt.Sprintf("User has answered your questions: %q=%q.", q, answer), res, false)
 	f.hook("PostToolUse", merge(base, map[string]any{"tool_response": res}), "AskUserQuestion")

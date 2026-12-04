@@ -1,0 +1,7 @@
+{
+  "name": "ccdash-e2e-web",
+  "private": true,
+  "description": "Portal end-to-end checks; started by internal/e2e (TestWeb*), which sets up the stack and passes it in the environment.",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": { "@playwright/test": "1.65.2" }
+}

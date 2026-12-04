@@ -18,3 +18,6 @@ ccdash-server.log
 # Claude Code's per-project local settings (kept out of source for safety —
 # see docs/research.md §5 for the threat model).
 .claude/settings.local.json
+e2e/web/node_modules/
+e2e/web/test-results/
+e2e/web/playwright-report/
