@@ -1,0 +1,711 @@
+{
+ "_doc": "Every operator-facing capability, where each client offers it, and the e2e flows that check it. features_test.go fails when a collector / hub route belongs to no entry, when an e2e name points nowhere, or when a platform claimed as yes lacks its mark in that client's code. States: yes, partial (note says what is missing), no (a gap to fill — note says so), n/a (not meant to; note says why).",
+ "features": [
+  {
+   "id": "hooks",
+   "title": "Hook events into the collector",
+   "routes": [
+    "/hooks/session-start",
+    "/hooks/user-prompt",
+    "/hooks/pre-tool",
+    "/hooks/post-tool",
+    "/hooks/post-tool-failure",
+    "/hooks/notification",
+    "/hooks/stop",
+    "/hooks/stop-failure",
+    "/hooks/subagent-stop",
+    "/hooks/session-end",
+    "/hooks/permission-request",
+    "POST /hooks/statusline"
+   ],
+   "platforms": {
+    "web": "n/a",
+    "android": "n/a",
+    "tui": "n/a",
+    "mcp": "n/a"
+   },
+   "notes": {
+    "web": "collector input",
+    "android": "collector input",
+    "tui": "collector input",
+    "mcp": "collector input"
+   },
+   "e2e": [
+    "TestFlowStartHooksRow",
+    "TestFlowApprovalRelay"
+   ]
+  },
+  {
+   "id": "session-list",
+   "title": "Session list (status, NEW, buckets, search)",
+   "routes": [
+    "GET /api/sessions",
+    "GET /api/active",
+    "GET /api/board",
+    "GET /api/locate/{session}"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "/api/board",
+    "tui": "ListSessions",
+    "mcp": "list_sessions",
+    "android": "/api/board"
+   },
+   "e2e": [
+    "TestFlowStartHooksRow",
+    "TestFlowThroughHub",
+    "web: the session list shows a session under its project band"
+   ]
+  },
+  {
+   "id": "seen",
+   "title": "Seen / NEW",
+   "routes": [
+    "POST /api/sessions/{id}/seen",
+    "POST /api/sessions/{id}/view"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "/seen",
+    "tui": "MarkSeen",
+    "mcp": "mark_seen"
+   },
+   "e2e": [
+    "TestFlowStartHooksRow",
+    "TestFlowThroughHub"
+   ]
+  },
+  {
+   "id": "transcript",
+   "title": "Conversation view (chat / right pane)",
+   "routes": [
+    "GET /api/sessions/{id}/transcript"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "/transcript",
+    "tui": "LoadTail",
+    "mcp": "get_session"
+   },
+   "e2e": [
+    "TestFlowTypeIntoSession",
+    "web: text sent from the chat composer reaches claude"
+   ]
+  },
+  {
+   "id": "tool-head",
+   "title": "Tool calls headed by what they are for (toolHead)",
+   "routes": [],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "no",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": ">>> toolhead",
+    "android": "toolHead"
+   },
+   "notes": {
+    "tui": "the right pane shows tool calls in the older form",
+    "mcp": "get_session returns raw entries"
+   },
+   "e2e": []
+  },
+  {
+   "id": "approvals",
+   "title": "Approvals: allow / always / deny",
+   "routes": [
+    "GET /api/approvals",
+    "/approvals/"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "/decide",
+    "tui": "DecideApproval",
+    "android": "/decide"
+   },
+   "notes": {
+    "mcp": "never: no tool answers approvals"
+   },
+   "e2e": [
+    "TestFlowApprovalRelay",
+    "TestFlowThroughHub",
+    "web: an approval card in the chat lets the tool run"
+   ]
+  },
+  {
+   "id": "screen-prompts",
+   "title": "Questions and dialogs on claude's screen (AskUserQuestion, confirms)",
+   "routes": [],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "partial",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "function screenAsk",
+    "tui": "desiredLiveKey",
+    "android": "screenAsk"
+   },
+   "notes": {
+    "tui": "shown in the live pane; answered by typing there, no cards",
+    "mcp": "never: no tool answers a dialog"
+   },
+   "e2e": [
+    "web: a question on claude's screen is answered from its card"
+   ]
+  },
+  {
+   "id": "pty",
+   "title": "Hosted sessions: start, type, live screen, terminal, restart, stop",
+   "routes": [
+    "/pty/"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "/pty/start",
+    "tui": "StartSession",
+    "mcp": "start_session",
+    "android": "/pty/start"
+   },
+   "e2e": [
+    "TestFlowStartHooksRow",
+    "TestFlowTypeIntoSession",
+    "TestFlowThroughHub"
+   ]
+  },
+  {
+   "id": "pty-socket",
+   "title": "Raw terminal through the hub (xterm.js)",
+   "routes": [
+    "GET /api/d/{id}/ws/pty/{key}"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "n/a",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "/ws/pty/"
+   },
+   "notes": {
+    "tui": "fullscreen attach uses the collector's stream directly",
+    "mcp": "no terminals"
+   },
+   "e2e": []
+  },
+  {
+   "id": "start-options",
+   "title": "Model / effort at start",
+   "routes": [
+    "GET /api/start-info"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "no",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "effort",
+    "mcp": "effort"
+   },
+   "notes": {
+    "tui": "n starts with the default model and effort only"
+   },
+   "e2e": []
+  },
+  {
+   "id": "declared-status",
+   "title": "Declared status (answer / action / report / background)",
+   "routes": [
+    "POST /api/sessions/{id}/wait"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "WAIT_LABEL",
+    "tui": "WaitLabel",
+    "mcp": "set_status",
+    "android": "WAIT_LABEL"
+   },
+   "e2e": [
+    "TestFlowDeclaredStatus",
+    "web: the decisions page lists what waits on the operator"
+   ]
+  },
+  {
+   "id": "statusline",
+   "title": "Claude Code's status line",
+   "routes": [
+    "GET /api/sessions/{id}/statusline"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "no",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "/statusline",
+    "android": "statusline"
+   },
+   "notes": {
+    "tui": "not shown",
+    "mcp": "not needed"
+   },
+   "e2e": []
+  },
+  {
+   "id": "organize",
+   "title": "Pin, watch later, grid, color, title, group, archive",
+   "routes": [
+    "POST /api/sessions/{id}/favorite",
+    "POST /api/sessions/{id}/later",
+    "POST /api/sessions/{id}/grid",
+    "POST /api/sessions/{id}/color",
+    "POST /api/sessions/{id}/title",
+    "POST /api/sessions/{id}/group",
+    "POST /api/sessions/{id}/archive"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "/later",
+    "tui": "SetLater",
+    "mcp": "set_later",
+    "android": "\"later\""
+   },
+   "e2e": []
+  },
+  {
+   "id": "titles",
+   "title": "Generated titles",
+   "routes": [
+    "POST /api/titles"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "/api/titles",
+    "tui": "Titles"
+   },
+   "notes": {
+    "mcp": "set_title sets one by hand"
+   },
+   "e2e": []
+  },
+  {
+   "id": "projects",
+   "title": "Projects: set, color, order, notes, directory",
+   "routes": [
+    "GET /api/projects",
+    "POST /api/sessions/{id}/project",
+    "POST /api/projects/color",
+    "POST /api/projects/order",
+    "POST /api/projects/brief",
+    "POST /api/projects/dir"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "partial",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "/api/projects/order",
+    "tui": "SetProject",
+    "mcp": "set_project",
+    "android": "projects/order"
+   },
+   "notes": {
+    "tui": "notes and directory only through `ccdash brief`"
+   },
+   "e2e": [
+    "TestFlowStartHooksRow",
+    "TestFlowStartSessionChild"
+   ]
+  },
+  {
+   "id": "project-rename",
+   "title": "Rename a project (merging onto an existing name)",
+   "routes": [
+    "POST /api/projects/rename"
+   ],
+   "platforms": {
+    "web": "no",
+    "android": "no",
+    "tui": "no",
+    "mcp": "yes"
+   },
+   "marks": {
+    "mcp": "rename_project"
+   },
+   "notes": {
+    "web": "gap: no rename in the project band's menu",
+    "android": "gap",
+    "tui": "gap"
+   },
+   "e2e": []
+  },
+  {
+   "id": "common-brief",
+   "title": "The operator's common notes for started sessions",
+   "routes": [
+    "GET /api/brief-common",
+    "PUT /api/brief-common"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "partial",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "brief-common",
+    "android": "brief-common"
+   },
+   "notes": {
+    "tui": "through `ccdash brief`",
+    "mcp": "never: only people write the notes"
+   },
+   "e2e": []
+  },
+  {
+   "id": "orchestrator",
+   "title": "Roles, children, briefs, messages",
+   "routes": [
+    "POST /api/sessions/{id}/role",
+    "POST /api/projects/orchestrator",
+    "POST /api/sessions/{id}/parent",
+    "POST /api/sessions/{id}/children-seen",
+    "GET /api/sessions/{id}/brief",
+    "POST /api/sessions/{id}/message",
+    "GET /api/peers"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "partial",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "kidsPane",
+    "tui": "childrenBox",
+    "mcp": "my_sessions",
+    "android": "childGroup"
+   },
+   "notes": {
+    "tui": "tree, children window and role badge; no brief / message view, roles through `ccdash role`"
+   },
+   "e2e": [
+    "TestFlowStartSessionChild",
+    "TestFlowTellStoppedChild"
+   ]
+  },
+  {
+   "id": "decisions-inbox",
+   "title": "Everything waiting on the operator in one place",
+   "routes": [],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "partial",
+    "mcp": "partial"
+   },
+   "marks": {
+    "web": "function inboxPage",
+    "tui": "childrenBox",
+    "mcp": "my_sessions"
+   },
+   "notes": {
+    "tui": "the children window covers one orchestrator's subtree",
+    "mcp": "my_sessions covers the caller's children"
+   },
+   "e2e": [
+    "web: the decisions page lists what waits on the operator",
+    "TestFlowThroughHub"
+   ]
+  },
+  {
+   "id": "tasks",
+   "title": "The to-do list",
+   "routes": [
+    "GET /api/tasks",
+    "GET /api/tasks/context",
+    "GET /api/tasks/{id}",
+    "POST /api/tasks",
+    "POST /api/tasks/{id}",
+    "POST /api/tasks/{id}/notes",
+    "POST /api/tasks/order",
+    "POST /api/tasks/sync",
+    "POST /api/tasks/import"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "/api/tasks",
+    "tui": "tasksPane",
+    "mcp": "list_tasks",
+    "android": "/api/tasks"
+   },
+   "e2e": []
+  },
+  {
+   "id": "restart",
+   "title": "Restart ccdash (now / when idle) keeping the hosted sessions",
+   "routes": [
+    "GET /api/restart",
+    "POST /api/restart",
+    "DELETE /api/restart",
+    "/shutdown"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "/api/restart",
+    "tui": "RestartStatus",
+    "mcp": "schedule_restart",
+    "android": "/api/restart"
+   },
+   "e2e": []
+  },
+  {
+   "id": "update",
+   "title": "Update ccdash (button, nightly)",
+   "routes": [
+    "GET /api/update",
+    "POST /api/update"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "/api/update",
+    "tui": "selfupdate",
+    "android": "/api/update"
+   },
+   "notes": {
+    "mcp": "never a tool"
+   },
+   "e2e": []
+  },
+  {
+   "id": "login",
+   "title": "Claude Code login expired / sign in again",
+   "routes": [
+    "GET /api/login",
+    "GET /api/login/flow",
+    "POST /api/login/start",
+    "POST /api/login/code",
+    "POST /api/login/cancel"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "no",
+    "mcp": "partial"
+   },
+   "marks": {
+    "web": "/api/login/start",
+    "mcp": "login_expired",
+    "android": "/api/login/start"
+   },
+   "notes": {
+    "tui": "gap: no banner, no sign-in",
+    "mcp": "overview reports it; signing in is never a tool"
+   },
+   "e2e": []
+  },
+  {
+   "id": "usage",
+   "title": "Usage and cost estimate",
+   "routes": [
+    "GET /api/usage",
+    "GET /api/usage/sessions",
+    "GET /api/sessions/{id}/usage"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "/api/usage",
+    "tui": "usage",
+    "android": "/api/usage"
+   },
+   "notes": {
+    "mcp": "not offered"
+   },
+   "e2e": []
+  },
+  {
+   "id": "settings",
+   "title": "Settings",
+   "routes": [
+    "GET /api/settings",
+    "PUT /api/settings/{key}"
+   ],
+   "platforms": {
+    "web": "partial",
+    "android": "partial",
+    "tui": "yes",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "/hub/settings",
+    "tui": "settings.AllSpecs"
+   },
+   "notes": {
+    "web": "read-only view: settings writes stay off the hub allowlist",
+    "android": "read-only view",
+    "mcp": "never"
+   },
+   "e2e": []
+  },
+  {
+   "id": "device-files",
+   "title": "Upload, files Claude sent, file pane, diff review, subagents, skills, directories",
+   "routes": [],
+   "platforms": {
+    "web": "yes",
+    "android": "partial",
+    "tui": "no",
+    "mcp": "partial"
+   },
+   "marks": {
+    "web": "/hub/fs/list"
+   },
+   "notes": {
+    "android": "gap: no file pane (/hub/fs); the rest is there",
+    "tui": "gap: none of these",
+    "mcp": "open_file only"
+   },
+   "e2e": []
+  },
+  {
+   "id": "hub-portal",
+   "title": "Hub: login, devices, prefs, push, quick inputs, intake",
+   "routes": [
+    "GET /api/me",
+    "POST /api/logout-others",
+    "GET /api/devices",
+    "POST /api/devices",
+    "DELETE /api/devices/{id}",
+    "POST /api/devices/{id}/rename",
+    "POST /api/devices/{id}/rotate",
+    "POST /api/devices/{id}/letter",
+    "POST /api/devices/{id}/peer",
+    "/api/d/{id}/{rest...}",
+    "GET /api/prefs",
+    "PUT /api/prefs",
+    "GET /api/push/key",
+    "POST /api/push/subscribe",
+    "POST /api/push/unsubscribe",
+    "POST /api/push/test",
+    "GET /api/quick",
+    "PUT /api/quick",
+    "GET /api/intake",
+    "PUT /api/intake",
+    "GET /api/intake/drafts",
+    "DELETE /api/intake/drafts/{id}",
+    "POST /api/intake/requests"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "n/a",
+    "mcp": "partial"
+   },
+   "marks": {
+    "web": "/api/devices"
+   },
+   "notes": {
+    "tui": "the TUI is per machine",
+    "mcp": "list_hosts reads the devices"
+   },
+   "e2e": [
+    "TestFlowThroughHub",
+    "TestFlowMultiHost"
+   ]
+  },
+  {
+   "id": "infra",
+   "title": "Infrastructure routes (health, auth, OIDC)",
+   "routes": [
+    "GET /healthz",
+    "/healthz",
+    "GET /auth/login",
+    "GET /auth/callback",
+    "GET /auth/logout",
+    "GET /auth/local"
+   ],
+   "platforms": {
+    "web": "n/a",
+    "android": "n/a",
+    "tui": "n/a",
+    "mcp": "n/a"
+   },
+   "notes": {
+    "web": "infrastructure",
+    "android": "infrastructure",
+    "tui": "infrastructure",
+    "mcp": "infrastructure"
+   },
+   "e2e": []
+  }
+ ]
+}

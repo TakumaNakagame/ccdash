@@ -38,7 +38,7 @@ ccdash web stop [--resume]   # also: `web restart` (resumes hosted sessions), `w
 
 To try `ccdash web` without touching the real collector, use a throwaway `HOME` / `XDG_STATE_HOME` / `XDG_CONFIG_HOME` and the hidden `--collector-addr 127.0.0.1:<other port>` (it links to, or runs, the collector there); `--port` moves the portal.
 
-`go test ./internal/e2e/` runs whole flows (hooks → collector → hub → MCP) with `fakeclaude` in place of Claude Code, each test in its own HOME on its own port (`CCDASH_PORT`, which `paths.DefaultPort` reads); see `docs/e2e.md`. A change to a flow listed there gets its e2e test updated in the same PR.
+`go test ./internal/e2e/` runs whole flows (hooks → collector → hub → MCP) with `fakeclaude` in place of Claude Code, each test in its own HOME on its own port (`CCDASH_PORT`, which `paths.DefaultPort` reads); see `docs/e2e.md`. A change to a flow listed there gets its e2e test updated in the same PR. A new route or capability gets an entry in `internal/features/features.json` saying which clients offer it (`TestEveryRouteHasAFeature` fails otherwise); a client left out is `no` with a note, never silently missing.
 
 To test hub mode without touching your real collector or `~/.claude/settings.json`, run the device collector with `HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` pointed at a temp dir and `ccdash server --listen 127.0.0.1:<other port>` (a fresh state dir has a new token; with your real HOME, `syncInstalledHooks` would rewrite settings.json to it).
 
@@ -93,6 +93,7 @@ internal/plaintext/             the plain-text rule for text handed to another c
 internal/handoffmcp/            `ccdash handoff-mcp` (old name `grok-mcp`, a hidden alias with origin "grok"): Streamable HTTP MCP (bearer token + --allow) for an outside caller: start a session in one fixed --cwd (auto mode, marked with --origin), list sessions briefly, read / message only the ones carrying its origin
 internal/orchtree/              the session list's order + orchestrator tree + children grouping as pure functions (Go twin of app.js's orchtree block; used by the TUI and ccdash mcp)
 internal/tasks/                 the to-do list's rules (plan buckets, order, edits + timeline entries, sync merge, tasks.json import); db/tasks.go persists, cli/tasks.go = `ccdash tasks`, mcpserver/tasks.go = the task tools
+internal/features/              features.json: every capability, its routes, each client's state (web / android / tui / mcp) and e2e flows; its test fails on a route with no entry or a claimed client without its mark
 internal/e2e/                   end-to-end tests: real ccdash binary + hooks + hub, fakeclaude (internal/e2e/fakeclaude) as `claude`; flows and the feature × platform table in docs/e2e.md
 internal/model/                 plain data types (Session / Event / Approval) and DisplayTitle
 docs/design.md                  portal design rules (tokens, icons, colour, status words) — read before touching internal/hub/web
