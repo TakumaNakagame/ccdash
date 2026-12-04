@@ -23,3 +23,35 @@ jobs:
         run: go test ./... -count=1
       - name: build
         run: go build ./...
+
+  # The portal in a real browser: internal/e2e TestWebPortal sets up the
+  # stack (collector + hub + fakeclaude) and runs the Playwright specs in
+  # e2e/web against it. CCDASH_E2E_WEB=1 makes a missing setup a failure.
+  e2e-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/web/package-lock.json
+      - name: install playwright
+        working-directory: e2e/web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: portal e2e
+        env:
+          CCDASH_E2E_WEB: "1"
+        run: go test ./internal/e2e/ -run TestWebPortal -count=1 -v
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: e2e/web/test-results/
+          retention-days: 7

@@ -15,6 +15,13 @@
 - for hub flows, a real **`ccdash hub serve --no-auth`** on loopback with the
   collector joined (`ccdash hub join`), so requests go hub → tunnel → collector.
 
+- for the portal, **Playwright** (`e2e/web`): `TestWebPortal` puts sessions into the
+  states the portal handles (a held approval, a question on claude's screen, a plain
+  chat), then runs `npx playwright test` there against the hub with the ids in
+  `CCDASH_*` variables, and checks the collector side afterwards. It needs `npm ci`
+  and `npx playwright install chromium` in `e2e/web`; without them it is skipped
+  locally and fails in CI (`CCDASH_E2E_WEB=1`, the `e2e-web` job).
+
 Every test gets its own `HOME`, state dir and port (`CCDASH_PORT`, read by
 `internal/paths.DefaultPort`), so it never touches the operator's collector or
 `~/.claude/settings.json`. The tests run in parallel; the package takes ~15 s.
@@ -52,15 +59,15 @@ Layers: **C** collector + DB (hooks, API), **M** `ccdash mcp`, **H** hub + tunne
 
 | # | flow | test | C | M | H | W | A | T |
 |---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| P0-1 | a started session's hooks make its row: idle, unread, project, title; seen clears NEW | `TestFlowStartHooksRow` | ✓ | | | – | – | – |
-| P0-2 | a tool call asking permission is held, decided through the API, claude goes on | `TestFlowApprovalRelay` | ✓ | | | – | – | – |
-| P0-3 | typed text (the chat composer) becomes the next prompt | `TestFlowTypeIntoSession` | ✓ | | | – | – | |
-| P0-4 | `set_status answer` → needs you with the note; the next prompt clears it | `TestFlowDeclaredStatus` | ✓ | ✓ | | – | – | – |
+| P0-1 | a started session's hooks make its row: idle, unread, project, title; seen clears NEW | `TestFlowStartHooksRow`, web: session list | ✓ | | ✓ | ✓ | – | – |
+| P0-2 | a tool call asking permission is held, decided through the API, claude goes on | `TestFlowApprovalRelay`, web: approval card | ✓ | | ✓ | ✓ | – | – |
+| P0-3 | typed text (the chat composer) becomes the next prompt | `TestFlowTypeIntoSession`, web: composer | ✓ | | ✓ | ✓ | – | |
+| P0-4 | `set_status answer` → needs you with the note; the next prompt clears it | `TestFlowDeclaredStatus`, web: decisions page | ✓ | ✓ | ✓ | ✓ | – | – |
 | P0-5 | `start_session` makes a child with the caller as parent, project, kept brief; `my_sessions` lists it | `TestFlowStartSessionChild` | ✓ | ✓ | | – | – | |
 | P0-6 | `tell_session` to a stopped child resumes it with the `[ccdash 伝言]` message | `TestFlowTellStoppedChild` | ✓ | ✓ | | – | – | |
 | P0-7 | through the hub: start, approval on the board, decide, type, unread, seen | `TestFlowThroughHub` | ✓ | | ✓ | – | – | |
 | P1-1 | two machines on one hub: peer access, `list_sessions` covers both hosts | `TestFlowMultiHost` | ✓ | ✓ | ✓ | – | – | |
-| P1-2 | AskUserQuestion answered from the screen card | – | | | | | | |
+| P1-2 | AskUserQuestion answered from the screen card | web: question card | ✓ | | ✓ | ✓ | – | |
 | P1-3 | tasks: MCP ↔ portal | – | | | | | | |
 | P1-4 | scheduled restart when idle; hosted sessions resume | – | | | | | | |
 | P1-5 | login expired → banner → sign in again | – | | | | | | |
@@ -68,8 +75,9 @@ Layers: **C** collector + DB (hooks, API), **M** `ccdash mcp`, **H** hub + tunne
 | P1-7 | roles: global / project orchestrator routing | – | | | | | | |
 | P2 | TUI, handoff-mcp, read tokens, OIDC, hub replicas | – | | | | | | |
 
-Counts (2026-12-04): 8 flows end to end through C (+M / H where they apply), 0
-through W / A / T. Run time ~15 s (parallel).
+Counts (2026-12-04): 9 flows end to end through C (+M / H where they apply), 5 of
+them also in the browser (W), 0 through A / T. Run time ~15 s for the Go flows
+(parallel), ~20 s for the portal.
 
 ## Feature × platform
 
