@@ -3,12 +3,25 @@ package paths
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 )
 
-const (
-	DefaultPort = 9123
-	DefaultHost = "127.0.0.1"
-)
+// DefaultHost is the loopback address every collector listens on for hooks.
+const DefaultHost = "127.0.0.1"
+
+// DefaultPort is the collector's port: 9123, or $CCDASH_PORT when that is a
+// valid port. The variable exists for the end-to-end tests (internal/e2e),
+// which run a whole stack — collector, hooks, ccdash mcp — next to the real
+// one; everything that dials or installs the collector's address reads it.
+var DefaultPort = portFromEnv(os.Getenv("CCDASH_PORT"), 9123)
+
+func portFromEnv(v string, def int) int {
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > 65535 {
+		return def
+	}
+	return n
+}
 
 func StateDir() (string, error) {
 	xdg := os.Getenv("XDG_STATE_HOME")
