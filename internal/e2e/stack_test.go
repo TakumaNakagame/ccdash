@@ -78,10 +78,17 @@ type stack struct {
 
 	hub                  *hubProc
 	deviceName, deviceID string
+	extraEnv             []string
 }
 
 // stackOpt changes how newStack sets a stack up.
 type stackOpt func(*stack)
+
+// withEnv adds variables to the collector's (and so every claude's)
+// environment.
+func withEnv(kv ...string) stackOpt {
+	return func(s *stack) { s.extraEnv = append(s.extraEnv, kv...) }
+}
 
 // joined makes the stack's collector a device of h (joined before the
 // collector starts, so its first hub dial already has the token).
@@ -89,11 +96,18 @@ func joined(h *hubProc, name string) stackOpt {
 	return func(s *stack) { s.hub, s.deviceName = h, name }
 }
 
-func newStack(t *testing.T, opts ...stackOpt) *stack {
+// inShard skips the e2e tests under -short. (CI splits them into shards
+// with scripts/e2e-shard.sh, which picks tests by name.)
+func inShard(t *testing.T) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("e2e: skipped with -short")
 	}
+}
+
+func newStack(t *testing.T, opts ...stackOpt) *stack {
+	t.Helper()
+	inShard(t)
 	home := t.TempDir()
 	s := &stack{t: t, home: home, port: freePort(t), srvLog: &bytes.Buffer{}}
 	s.argsLog = filepath.Join(home, "claude-args.log")
@@ -117,6 +131,7 @@ func newStack(t *testing.T, opts ...stackOpt) *stack {
 		"FAKECLAUDE_CCDASH=" + filepath.Join(binDir, "ccdash"),
 		"FAKECLAUDE_ARGS_LOG=" + s.argsLog,
 	}
+	s.env = append(s.env, s.extraEnv...)
 	if s.hub != nil {
 		s.deviceID = s.hub.addDevice(s, s.deviceName)
 	}
@@ -409,9 +424,7 @@ type hubProc struct {
 
 func newHub(t *testing.T) *hubProc {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("e2e: skipped with -short")
-	}
+	inShard(t)
 	home := t.TempDir()
 	port := freePort(t)
 	h := &hubProc{t: t, url: fmt.Sprintf("http://127.0.0.1:%d", port), log: &bytes.Buffer{}}

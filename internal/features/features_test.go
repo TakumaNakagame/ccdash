@@ -104,33 +104,96 @@ func TestEntriesComplete(t *testing.T) {
 	}
 }
 
-// TestE2ERefsExist: the flows a feature names are real tests — a Go test
-// in internal/e2e, or "web: <title>" for a Playwright test in e2e/web.
+// TestE2ERefsExist: the flows a feature names are real tests.
 func TestE2ERefsExist(t *testing.T) {
-	var goSrc, webSrc strings.Builder
-	for _, g := range []struct {
-		glob string
-		into *strings.Builder
-	}{{"internal/e2e/*_test.go", &goSrc}, {"e2e/web/tests/*.spec.ts", &webSrc}} {
-		files, _ := filepath.Glob(filepath.Join(root(), g.glob))
-		for _, f := range files {
-			b, _ := os.ReadFile(f)
-			g.into.Write(b)
+	src := func(globs ...string) string {
+		var b strings.Builder
+		for _, g := range globs {
+			files, _ := filepath.Glob(filepath.Join(root(), g))
+			for _, f := range files {
+				x, _ := os.ReadFile(f)
+				b.Write(x)
+			}
 		}
+		return b.String()
 	}
+	goSrc := src("internal/e2e/*_test.go")
+	webSrc := src("e2e/web/tests/*.spec.ts")
+	tuiSrc := src("internal/e2e/*_test.go", "internal/tui/*_test.go")
+	android := androidTests()
 	for _, f := range load(t) {
-		for _, ref := range f.E2E {
-			if title, ok := strings.CutPrefix(ref, "web: "); ok {
-				if !strings.Contains(webSrc.String(), `test("`+title+`"`) {
-					t.Errorf("%s: no Playwright test titled %q in e2e/web/tests", f.ID, title)
+		for drv, refs := range f.E2E {
+			for _, ref := range refs {
+				ok := true
+				switch drv {
+				case "core", "mcp":
+					ok = strings.Contains(goSrc, "func "+ref+"(t *testing.T)")
+				case "tui":
+					ok = strings.Contains(tuiSrc, "func "+ref+"(t *testing.T)")
+				case "web":
+					ok = strings.Contains(webSrc, `test("`+ref+`"`)
+				case "android":
+					if android == "" {
+						continue // checked where ccdash-android is at hand
+					}
+					ok = strings.Contains(android, "fun "+ref+"(") || strings.Contains(android, "fun `"+ref+"`(")
+				default:
+					t.Errorf("%s: unknown e2e driver %q", f.ID, drv)
 				}
-				continue
-			}
-			if !strings.Contains(goSrc.String(), "func "+ref+"(t *testing.T)") {
-				t.Errorf("%s: no e2e test %s in internal/e2e", f.ID, ref)
+				if !ok {
+					t.Errorf("%s: %s e2e %q does not exist", f.ID, drv, ref)
+				}
 			}
 		}
 	}
+}
+
+// androidTests is the ccdash-android test sources under
+// $CCDASH_ANDROID_DIR ("" when unset).
+func androidTests() string {
+	dir := os.Getenv("CCDASH_ANDROID_DIR")
+	if dir == "" {
+		return ""
+	}
+	var b strings.Builder
+	_ = filepath.Walk(filepath.Join(dir, "app/src"), func(p string, info os.FileInfo, err error) error {
+		if err == nil && strings.HasSuffix(p, ".kt") && (strings.Contains(p, "/test/") || strings.Contains(p, "/androidTest/")) {
+			x, _ := os.ReadFile(p)
+			b.Write(x)
+		}
+		return nil
+	})
+	return b.String()
+}
+
+// TestE2EDebt is the ratchet: every driver a feature needs (Needs) has a
+// flow, or is listed in e2e_todo; a listed driver that has a flow fails
+// too, so the debt list only shrinks. The count is the yardstick.
+func TestE2EDebt(t *testing.T) {
+	need, debt := 0, 0
+	for _, f := range load(t) {
+		todo := map[string]bool{}
+		for _, d := range f.E2ETodo {
+			todo[d] = true
+		}
+		for _, d := range f.Needs() {
+			need++
+			has := len(f.E2E[d]) > 0
+			switch {
+			case has && todo[d]:
+				t.Errorf("%s: %s has e2e flows now — take it out of e2e_todo", f.ID, d)
+			case !has && !todo[d]:
+				t.Errorf("%s: needs a %s e2e flow (or, for now, \"%s\" in e2e_todo)", f.ID, d, d)
+			case !has:
+				debt++
+			}
+			delete(todo, d)
+		}
+		for d := range todo {
+			t.Errorf("%s: e2e_todo lists %s, which it doesn't need", f.ID, d)
+		}
+	}
+	t.Logf("e2e: %d of %d required feature × driver cells covered, %d to go", need-debt, need, debt)
 }
 
 // TestMarksPresent: a client claimed to offer a feature contains its mark
@@ -201,6 +264,7 @@ func TestCoverageSummary(t *testing.T) {
 		if len(f.E2E) > 0 {
 			withE2E++
 		}
+		_ = f.Needs()
 	}
 	for _, p := range Platforms {
 		c := count[p]
