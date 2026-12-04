@@ -16,11 +16,15 @@ import (
 )
 
 type DB struct {
-	sql *sql.DB
+	sql *conn
 }
 
 func Open(path string) (*DB, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(on)", path)
+	// synchronous(NORMAL): in WAL mode a commit no longer waits for an
+	// fsync (the checkpoint still does). The database can't be corrupted by
+	// a crash; a power cut may lose the last commits — hook events from the
+	// last moment. It halved the time a hook takes.
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(on)&_pragma=synchronous(NORMAL)", path)
 	sqldb, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -31,7 +35,7 @@ func Open(path string) (*DB, error) {
 	if err := os.Chmod(path, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	d := &DB{sql: sqldb}
+	d := &DB{sql: newConn(sqldb)}
 	if err := d.migrate(); err != nil {
 		return nil, err
 	}

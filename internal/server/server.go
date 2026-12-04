@@ -578,6 +578,9 @@ type hookPayload struct {
 	Message        string          `json:"message"` // Notification hook
 }
 
+// eventStringMax caps each string in a stored hook payload (bytes).
+const eventStringMax = 2048
+
 func readPayload(r *http.Request) (*hookPayload, json.RawMessage, error) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20)) // 8 MiB cap
 	if err != nil {
@@ -591,16 +594,19 @@ func readPayload(r *http.Request) (*hookPayload, json.RawMessage, error) {
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, nil, fmt.Errorf("decode payload: %w", err)
 	}
-	// Mask common secret patterns before anything reaches the DB.
-	masked := redact.JSON(body)
+	// Mask common secret patterns before anything reaches the DB. The
+	// stored copy (the events row) keeps each string to eventStringMax:
+	// only `ccdash events` reads it, and whole tool outputs were most of
+	// the database's size.
+	masked := redact.JSONTrim(body, eventStringMax)
 	p.Prompt = redact.String(p.Prompt)
 	p.Error = redact.String(p.Error)
 	if len(p.ToolInput) > 0 {
 		p.ToolInput = redact.JSON(p.ToolInput)
 	}
-	if len(p.ToolResponse) > 0 {
-		p.ToolResponse = redact.JSON(p.ToolResponse)
-	}
+	// Nothing reads the tool's response past this point; drop it rather
+	// than mask it twice.
+	p.ToolResponse = nil
 	return &p, json.RawMessage(masked), nil
 }
 
@@ -697,7 +703,7 @@ func (s *Server) ensureSessionAt(r *http.Request, p *hookPayload, status model.S
 	}
 
 	if sess.Repo == "" && sess.Branch == "" && sess.Commit == "" && sess.Cwd != "" {
-		g := gitinfo.Lookup(r.Context(), sess.Cwd)
+		g := gitinfo.Cached(r.Context(), sess.Cwd)
 		sess.Repo = g.Repo
 		sess.Branch = g.Branch
 		sess.Commit = g.Commit
