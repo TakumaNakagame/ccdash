@@ -84,6 +84,22 @@ The helpers in `stack_test.go`: `newStack(t, joined(hub, name))`, `s.start(req)`
 `eventually(...)`. A failing test logs every PTY's screen, the claude command lines,
 the files under `~/.claude`, the session rows and the collector / hub output.
 
+## Is fakeclaude still Claude Code?
+
+The flows are only as good as fakeclaude's likeness. `TestFakeMatchesRealClaude`
+compares the shape (keys only, never values) of real transcripts on a machine
+that uses Claude Code with what fakeclaude writes: fakeclaude may not invent a key
+the real one doesn't write, and the real one must still write every key ccdash
+reads (`ccdashReads`). It needs `CCDASH_REAL_CLAUDE_DIR` (e.g. `~/.claude/projects`)
+and is skipped elsewhere, so it runs on the work machine, not in CI:
+
+    CCDASH_REAL_CLAUDE_DIR=~/.claude/projects go test ./internal/e2e/ -run TestFakeMatchesRealClaude
+
+(2026-12-04, the work machine: 10 entry kinds compared, including AskUserQuestion's
+answers — no drift. A deliberately invented key fails it.) Screen layouts (the
+dialogs `screenAsk` reads) aren't covered by this; that needs a real claude in a
+PTY.
+
 ## Flows
 
 The yardstick: which of the operator's flows run end to end, through which layers.
