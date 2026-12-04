@@ -500,7 +500,44 @@ func (h *hubProc) addDevice(s *stack, name string) string {
 	}
 	_ = json.Unmarshal(b, &out)
 	s.ccdash("hub", "join", "--url", h.url, "--token", out.Token, "--skip-check")
+	h.seedIdentity(s, out.Device.ID, name)
 	return out.Device.ID
+}
+
+// seedIdentity writes the letter and name the hub gave the device into its
+// hub.json, as a machine has them after its first connection. Without it
+// the collector drops its tunnel ~10 s after the first connect: the hub
+// loop saves the identity from the dial's response, and hubWatch then sees
+// hub.json differ from the config it dialed with and closes the session
+// (it reconnects a second later). Tests that run past those 10 s — the
+// portal specs — would see "device is offline" for that second.
+func (h *hubProc) seedIdentity(s *stack, id, name string) {
+	h.t.Helper()
+	var devs []struct {
+		ID     string `json:"id"`
+		Letter string `json:"letter"`
+	}
+	h.getJSON("/api/devices", &devs)
+	letter := ""
+	for _, d := range devs {
+		if d.ID == id {
+			letter = d.Letter
+		}
+	}
+	p := filepath.Join(s.home, "state", "ccdash", "hub.json")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	cfg := map[string]any{}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		h.t.Fatal(err)
+	}
+	cfg["letter"], cfg["name"] = letter, name
+	b, _ = json.Marshal(cfg)
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 // online waits until the device's tunnel is up.

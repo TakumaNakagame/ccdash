@@ -1,38 +1,5 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
-
-// Each test sets up its own session through the hub right before it looks
-// at it (the collector holds an approval for 25 s, and the list's order
-// moves with NEW), the way the portal itself starts one.
-const env = (k: string) => {
-  const v = process.env[k];
-  if (!v) throw new Error(`${k} is not set: run through internal/e2e TestWebPortal`);
-  return v;
-};
-const dev = env("CCDASH_DEV");
-const work = env("CCDASH_WORK");
-const api = (p: string) => `/api/d/${dev}${p}`;
-const chatURL = (sid: string) => `/#/d/${dev}/s/${sid}`;
-
-type Row = { session_id: string; status: string; project?: string; pending_count?: number; attention?: string };
-
-async function start(request: APIRequestContext, prompt: string, extra: Record<string, unknown> = {}): Promise<{ key: string; sid: string }> {
-  const r = await request.post(api("/pty/start"), { data: { cwd: work, prompt, ...extra } });
-  expect(r.ok()).toBeTruthy();
-  const key: string = (await r.json()).ptyKey;
-  let sid = "";
-  await expect.poll(async () => {
-    const list: { key: string; pid: number }[] = await (await request.get(api("/pty/"))).json();
-    const pid = list.find((e) => e.key === key)?.pid;
-    sid = list.find((e) => e.pid === pid && !e.key.startsWith("pid-"))?.key ?? "";
-    return sid;
-  }, { timeout: 20_000 }).not.toBe("");
-  return { key, sid };
-}
-
-async function row(request: APIRequestContext, sid: string): Promise<Row | undefined> {
-  const rows: Row[] = await (await request.get(api("/api/sessions"))).json();
-  return rows.find((r) => r.session_id === sid);
-}
+import { test, expect } from "@playwright/test";
+import { api, chatURL, row, start } from "./helpers";
 
 test("the session list shows a session under its project band", async ({ page, request }) => {
   const { sid } = await start(request, "listed session\n@say listed", { project: "web-e2e" });

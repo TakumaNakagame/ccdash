@@ -18,6 +18,10 @@ func webDir() string {
 // this stack joined. Each spec starts its own sessions through the hub
 // (fakeclaude scripts in the prompt) and acts like the operator in a
 // browser.
+// The sign-in spec gets a machine of its own — a second hub with a
+// collector whose claude is logged out (FAKECLAUDE_LOGGED_OUT=1) — because
+// signing in changes the machine's state for every other spec
+// (CCDASH_LOGIN_HUB / CCDASH_LOGIN_DEV).
 // Needs `npm ci` in e2e/web (and its browser); skipped without it unless
 // CCDASH_E2E_WEB=1 (CI), where that is a failure.
 //
@@ -38,6 +42,9 @@ func TestWebPortal(t *testing.T) {
 	h := newHub(t)
 	s := newStack(t, joined(h, "web-dev"))
 	h.online(s.deviceID)
+	lh := newHub(t)
+	ls := newStack(t, joined(lh, "web-login"), withEnv("FAKECLAUDE_LOGGED_OUT=1"))
+	lh.online(ls.deviceID)
 
 	args := []string{"playwright", "test", "--reporter=line"}
 	if sh := os.Getenv("CCDASH_WEB_SHARD"); sh != "" {
@@ -47,6 +54,7 @@ func TestWebPortal(t *testing.T) {
 	cmd.Dir = webDir()
 	cmd.Env = append(os.Environ(),
 		"CCDASH_HUB="+h.url, "CCDASH_DEV="+s.deviceID, "CCDASH_WORK="+s.work(),
+		"CCDASH_LOGIN_HUB="+lh.url, "CCDASH_LOGIN_DEV="+ls.deviceID,
 	)
 	out, err := cmd.CombinedOutput()
 	t.Logf("playwright:\n%s", tail(string(out), 6000))
