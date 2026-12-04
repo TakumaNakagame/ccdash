@@ -28,6 +28,11 @@
   and `npx playwright install chromium` in `e2e/web`; without them it is skipped
   locally and fails in CI (`CCDASH_E2E_WEB=1`, the `e2e-web` job).
 
+- for the Android app (ccdash-android), **`TestServeStack`**: with
+  `CCDASH_E2E_SERVE=<file>` it stands a hub + collector + fakeclaude up, writes
+  `{"hub","device","work"}` to the file and waits for `<file>.stop`; the app's e2e
+  tests (Robolectric, its real screens and HubClient) run against it.
+
 Every test gets its own `HOME`, state dir and port (`CCDASH_PORT`, read by
 `internal/paths.DefaultPort`), so it never touches the operator's collector or
 `~/.claude/settings.json`. The tests run in parallel; the package takes ~15 s.
