@@ -81,8 +81,22 @@ them also in the browser (W), 0 through A / T. Run time ~15 s for the Go flows
 
 ## Feature × platform
 
-What each client offers (from the routes each one calls and the twin functions it
-has; 2026-12-04). ○ has it · × missing · △ partly / differs · ― not meant to.
+The source of truth is **`internal/features/features.json`**: one entry per
+capability with its routes, each client's state (yes / partial / no / n/a, with a
+note for anything short of yes), a mark per client (a route, function or tool name
+its code must contain) and the e2e flows that check it. `go test ./internal/features`
+fails when
+
+- a route the collector or the hub registers belongs to no entry (so a new route
+  comes with "which clients offer this"), or an entry names a route nobody registers;
+- a client is claimed yes / partial but its code lacks the mark (Android is checked
+  when `CCDASH_ANDROID_DIR` points at a ccdash-android checkout);
+- an entry names an e2e flow that doesn't exist;
+- a state short of yes has no note.
+
+`go test -v -run TestCoverageSummary ./internal/features` prints the counts. The
+table below is the same data for reading (2026-12-04). ○ yes · × no · △ partial ·
+― n/a.
 
 | feature | Web | Android | TUI | MCP |
 |---|:-:|:-:|:-:|:-:|
