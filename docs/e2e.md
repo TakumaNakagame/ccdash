@@ -50,7 +50,7 @@ debt list is the work queue and only shrinks, and a new feature arrives with its
 flows or with its debt written down.
 
 `go test -v -run TestE2EDebt ./internal/features` prints the count
-(2026-12-04: 79 of 110 cells covered; every web cell has its Playwright spec, the Android app has 5 flows).
+(2026-12-06: 110 of 110 cells covered — every client of every feature has an e2e flow on its own driver).
 
 ## Keeping CI fast
 
@@ -210,6 +210,15 @@ the update spec makes the page's device list say a release is out (whether one
 is depends on GitHub) and closes the dialog without updating.
 
 ## Found while writing these
+
+- The first keys typed into a raw terminal (the portal's terminal, the TUI's
+  fullscreen attach) could be dropped: the stream's handshake was read with a
+  read-ahead decoder. Fixed.
+- A session resumed after being killed mid-turn (every hosted one at a collector
+  restart) showed as working for ~10 s. Fixed.
+- The English TUI's restart band showed the wait reason in Japanese. Fixed.
+- The Android app's session menu cancelled its own request when it closed
+  (pin, watch later, archive, title…): fixed in the app.
 
 - The title came from the transcript on the discovery tick, so a new session was
   untitled in every list for up to ~10 s — fixed: the UserPromptSubmit hook sets it
