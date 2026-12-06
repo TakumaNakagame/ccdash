@@ -74,9 +74,9 @@ func LatestTag(ctx context.Context, channel Channel) (string, error) {
 // pasted into the GitHub UI / set by `gh release edit --notes` — we
 // don't strip Markdown so the renderer can decide what to do with it.
 func ReleaseInfo(ctx context.Context, tag string) (notes string, err error) {
-	url := "https://api.github.com/repos/" + Repo + "/releases/latest"
+	url := apiBase() + "/releases/latest"
 	if tag != "" {
-		url = "https://api.github.com/repos/" + Repo + "/releases/tags/" + tag
+		url = apiBase() + "/releases/tags/" + tag
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -183,6 +183,19 @@ func Run(ctx context.Context, currentVersion string, channel Channel) (Result, e
 	return res, nil
 }
 
+// apiBase is the releases API of the repository: GitHub's, or
+// $CCDASH_RELEASES_API — a stand-in serving the same JSON, for the e2e
+// tests of updating (internal/e2e). Whoever sets a process's environment
+// already decides which binary runs, so the variable gives nothing new;
+// the GitHub token is still sent only to api.github.com (setAPIHeaders),
+// and the downloaded binary is still checked against its .sha256.
+func apiBase() string {
+	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("CCDASH_RELEASES_API")), "/"); v != "" {
+		return v
+	}
+	return "https://api.github.com/repos/" + Repo
+}
+
 // release is the slice of the GitHub releases payload we care about.
 type release struct {
 	TagName    string `json:"tag_name"`
@@ -207,13 +220,13 @@ func latestAsset(ctx context.Context, channel Channel) (tag, assetURL, sumURL st
 	switch channel {
 	case ChannelStable:
 		var r release
-		if err := getJSON(ctx, "https://api.github.com/repos/"+Repo+"/releases/latest", &r); err != nil {
+		if err := getJSON(ctx, apiBase()+"/releases/latest", &r); err != nil {
 			return "", "", "", err
 		}
 		picked = r
 	case ChannelDev:
 		var rs []release
-		if err := getJSON(ctx, "https://api.github.com/repos/"+Repo+"/releases?per_page=20", &rs); err != nil {
+		if err := getJSON(ctx, apiBase()+"/releases?per_page=20", &rs); err != nil {
 			return "", "", "", err
 		}
 		// Pick the highest semver tag that isn't a draft. The API
@@ -264,6 +277,9 @@ func latestAsset(ctx context.Context, channel Channel) (tag, assetURL, sumURL st
 // objects.githubusercontent.com) never do.
 func setAPIHeaders(req *http.Request) {
 	req.Header.Set("Accept", "application/vnd.github+json")
+	if req.URL.Host != "api.github.com" {
+		return // a stand-in (CCDASH_RELEASES_API) never gets the token
+	}
 	if tok := apiToken(); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}

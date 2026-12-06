@@ -96,6 +96,15 @@ The helpers in `stack_test.go`: `newStack(t, joined(hub, name))`, `s.start(req)`
 `eventually(...)`. A failing test logs every PTY's screen, the claude command lines,
 the files under `~/.claude`, the session rows and the collector / hub output.
 
+## Updating ccdash
+
+`TestFlowSelfUpdate` points a stack (on its own copy of the binary, `ownBinary()`) at a
+stand-in for GitHub's releases API (`CCDASH_RELEASES_API`, read by
+`selfupdate.apiBase`; the GitHub token is never sent anywhere but api.github.com)
+serving this tree built as v99.0.0: the collector finds it, downloads it, checks the
+`.sha256`, replaces its binary, restarts by itself and comes back as v99.0.0.
+`TestFlowSelfUpdateBadChecksum`: a wrong checksum installs nothing.
+
 ## Is fakeclaude still Claude Code?
 
 The flows are only as good as fakeclaude's likeness. `TestFakeMatchesRealClaude`
