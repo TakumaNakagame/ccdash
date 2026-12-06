@@ -108,11 +108,11 @@
     ],
     "tui": [
      "TestTUISeen"
+    ],
+    "android": [
+     "chatClearsNewAfterDwell"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "transcript",
@@ -170,11 +170,11 @@
    "e2e": {
     "web": [
      "a tool call is headed by its description and opens to the command"
+    ],
+    "android": [
+     "toolCallHeadedByDescription"
     ]
    },
-   "e2e_todo": [
-    "android"
-   ],
    "client_only": true
   },
   {
@@ -311,11 +311,11 @@
     ],
     "core": [
      "TestFlowTerminalThroughHub"
+    ],
+    "android": [
+     "terminalConnectsAndTypes"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "start-options",
@@ -345,11 +345,11 @@
     ],
     "web": [
      "a model and effort picked in the new-session dialog reach claude"
+    ],
+    "android": [
+     "newSessionModelAndEffort"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "declared-status",
@@ -413,11 +413,11 @@
     ],
     "web": [
      "the status line shows what claude's statusLine reported"
+    ],
+    "android": [
+     "statusLineFromClaude"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "organize",
@@ -455,11 +455,11 @@
     ],
     "web": [
      "pin and watch later from the session menu"
+    ],
+    "android": [
+     "laterAndGridFromList"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "titles",
@@ -489,11 +489,11 @@
     ],
     "tui": [
      "TestTUITitles"
+    ],
+    "android": [
+     "generatedTitleFromList"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "projects",
@@ -599,11 +599,11 @@
     ],
     "tui": [
      "TestTUICommonBrief"
+    ],
+    "android": [
+     "commonNoteEditedAndKept"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "orchestrator",
@@ -646,11 +646,11 @@
     ],
     "web": [
      "a child started with start_session shows in its parent's children pane"
+    ],
+    "android": [
+     "childInKidsSheet"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "decisions-inbox",
@@ -727,11 +727,11 @@
     ],
     "web": [
      "a task shows in the task list and is marked done there"
+    ],
+    "android": [
+     "taskMarkedDone"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "restart",
@@ -766,11 +766,11 @@
     ],
     "tui": [
      "TestTUIRestart"
+    ],
+    "android": [
+     "restartScheduledAndCancelled"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "update",
@@ -803,11 +803,11 @@
     ],
     "tui": [
      "TestTUIUpdate"
+    ],
+    "android": [
+     "updateDialogWithoutInstalling"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "login",
@@ -843,11 +843,11 @@
     ],
     "web": [
      "a logged-out machine's bar signs Claude Code in again"
+    ],
+    "android": [
+     "loginNoteSignsInAgain"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "usage",
@@ -880,11 +880,11 @@
     ],
     "tui": [
      "TestTUIUsage"
+    ],
+    "android": [
+     "usageCardRenders"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "settings",
@@ -917,11 +917,11 @@
     ],
     "tui": [
      "TestTUISettings"
+    ],
+    "android": [
+     "deviceSettingsReadOnly"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "device-files",
@@ -950,11 +950,12 @@
     ],
     "mcp": [
      "TestFlowGetSessionAndOpenFile"
+    ],
+    "android": [
+     "diffReviewFromChat",
+     "newSessionListsDirectories"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "hub-portal",
@@ -1008,11 +1009,11 @@
     ],
     "web": [
      "the devices page lists the device and opens its sessions"
+    ],
+    "android": [
+     "devicesListOpensDevice"
     ]
-   },
-   "e2e_todo": [
-    "android"
-   ]
+   }
   },
   {
    "id": "infra",

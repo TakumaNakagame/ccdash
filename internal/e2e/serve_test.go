@@ -21,6 +21,9 @@ import (
 //	… run the client's tests against it …
 //	touch /tmp/stack.json.stop
 //
+// With FAKECLAUDE_LOGGED_OUT set, the collector's Claude Code reports
+// logged out (until a sign-in through the API goes through).
+//
 // Each test the client runs starts its own sessions through the hub
 // (fakeclaude scripts in the prompt, see docs/e2e.md), as the Playwright
 // specs do.
@@ -30,7 +33,12 @@ func TestServeStack(t *testing.T) {
 		t.Skip("set CCDASH_E2E_SERVE=<file> to stand the stack up for an outside client")
 	}
 	h := newHub(t)
-	s := newStack(t, joined(h, "e2e-device"))
+	var opts []stackOpt
+	if os.Getenv("FAKECLAUDE_LOGGED_OUT") != "" {
+		// A logged-out machine, for a client's sign-in-again tests.
+		opts = append(opts, withEnv("FAKECLAUDE_LOGGED_OUT=1"))
+	}
+	s := newStack(t, append(opts, joined(h, "e2e-device"))...)
 	h.online(s.deviceID)
 	b, _ := json.Marshal(map[string]string{"hub": h.url, "device": s.deviceID, "work": s.work()})
 	if err := os.WriteFile(out+".tmp", b, 0o644); err != nil {
