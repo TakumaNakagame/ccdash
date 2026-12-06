@@ -244,7 +244,7 @@ func TestTUIRestart(t *testing.T) {
 	tui := s.openTUI()
 	tui.openRestartWindow("When idle")
 	tui.press("w")
-	tui.see("ccdash restart scheduled", fmt.Sprintf("waiting for #%d", r.Num))
+	tui.see("ccdash restart scheduled", fmt.Sprintf("waiting for #%d Working", r.Num)) // the reason translated (i18n.Reason)
 	var st struct {
 		Pending bool `json:"pending"`
 	}
