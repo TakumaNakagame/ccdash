@@ -296,9 +296,12 @@ func TestTUIRestart(t *testing.T) {
 	if s.srv.Process.Pid != pid {
 		t.Fatalf("collector pid changed")
 	}
-	if a, err := os.ReadFile(s.argsLog); err != nil || !strings.Contains(string(a), `"--resume","`+id+`"`) {
-		t.Errorf("no claude --resume %s in (%v):\n%s", id, err, a)
-	}
+	// The new PTY (its shell) shows before claude in it has logged its
+	// arguments: wait for them.
+	eventually(t, 10*time.Second, "claude --resume "+id, func() bool {
+		a, _ := os.ReadFile(s.argsLog)
+		return strings.Contains(string(a), `"--resume","`+id+`"`)
+	})
 	// The re-exec'd TUI draws again against the restarted collector: its
 	// live pane mirrors the resumed claude, now at its prompt (❯) — the old
 	// one was mid-turn and never drew it.

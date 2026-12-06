@@ -434,7 +434,10 @@ func (s *Server) handlePTYStream(w http.ResponseWriter, r *http.Request, id stri
 		Rows uint16 `json:"rows"`
 		Cols uint16 `json:"cols"`
 	}
-	if err := json.NewDecoder(brw).Decode(&hs); err == nil && hs.Rows > 0 && hs.Cols > 0 {
+	// One line only, from the buffered reader: a json.Decoder would read
+	// ahead past the newline and drop whatever the client typed right
+	// after the handshake (the copy below reads from the same buffer).
+	if line, err := brw.Reader.ReadBytes('\n'); err == nil && json.Unmarshal(line, &hs) == nil && hs.Rows > 0 && hs.Cols > 0 {
 		entry.resize(int(hs.Cols), int(hs.Rows))
 	}
 	// Explicit SIGWINCH: Setsize may not always deliver SIGWINCH (e.g. when
@@ -453,7 +456,8 @@ func (s *Server) handlePTYStream(w http.ResponseWriter, r *http.Request, id stri
 	copyDone := make(chan struct{})
 	go func() {
 		defer close(copyDone)
-		_, _ = io.Copy(entry.sess.Pty(), conn)
+		// brw.Reader first: it may already hold bytes sent with the handshake.
+		_, _ = io.Copy(entry.sess.Pty(), brw.Reader)
 	}()
 
 	select {
