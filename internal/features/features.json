@@ -141,11 +141,11 @@
     ],
     "android": [
      "composerReachesClaude"
+    ],
+    "mcp": [
+     "TestFlowGetSessionAndOpenFile"
     ]
-   },
-   "e2e_todo": [
-    "mcp"
-   ]
+   }
   },
   {
    "id": "tool-head",
@@ -306,10 +306,12 @@
    "e2e": {
     "web": [
      "the terminal view connects to claude's screen and types into it"
+    ],
+    "core": [
+     "TestFlowTerminalThroughHub"
     ]
    },
    "e2e_todo": [
-    "core",
     "android"
    ]
   },
@@ -752,12 +754,14 @@
     ],
     "web": [
      "a restart scheduled for when idle shows its bar and is cancelled from it"
+    ],
+    "mcp": [
+     "TestFlowScheduleRestartViaMCP"
     ]
    },
    "e2e_todo": [
     "android",
-    "tui",
-    "mcp"
+    "tui"
    ]
   },
   {
@@ -784,10 +788,13 @@
    "e2e": {
     "web": [
      "the update chip opens the update dialog without installing"
+    ],
+    "core": [
+     "TestFlowSelfUpdate",
+     "TestFlowSelfUpdateBadChecksum"
     ]
    },
    "e2e_todo": [
-    "core",
     "android",
     "tui"
    ]
@@ -926,11 +933,13 @@
     ],
     "web": [
      "the file pane lists the session's directory and opens a file"
+    ],
+    "mcp": [
+     "TestFlowGetSessionAndOpenFile"
     ]
    },
    "e2e_todo": [
-    "android",
-    "mcp"
+    "android"
    ]
   },
   {

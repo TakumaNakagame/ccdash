@@ -79,6 +79,8 @@ type stack struct {
 	hub                  *hubProc
 	deviceName, deviceID string
 	extraEnv             []string
+	// bin is the ccdash binary the stack runs (binDir's unless ownBinary).
+	bin string
 }
 
 // stackOpt changes how newStack sets a stack up.
@@ -89,6 +91,11 @@ type stackOpt func(*stack)
 func withEnv(kv ...string) stackOpt {
 	return func(s *stack) { s.extraEnv = append(s.extraEnv, kv...) }
 }
+
+// ownBinary gives the stack its own copy of ccdash, for a test that lets
+// the collector replace its binary (an update) without touching the one
+// every other test runs.
+func ownBinary() stackOpt { return func(s *stack) { s.bin = "own" } }
 
 // joined makes the stack's collector a device of h (joined before the
 // collector starts, so its first hub dial already has the token).
@@ -114,6 +121,22 @@ func newStack(t *testing.T, opts ...stackOpt) *stack {
 	for _, o := range opts {
 		o(s)
 	}
+	switch s.bin {
+	case "own":
+		s.bin = filepath.Join(home, "bin", "ccdash")
+		if err := os.MkdirAll(filepath.Dir(s.bin), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(binDir, "ccdash"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(s.bin, b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		s.bin = filepath.Join(binDir, "ccdash")
+	}
 	for _, d := range []string{".claude", "state", "config", "work"} {
 		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
 			t.Fatal(err)
@@ -128,14 +151,14 @@ func newStack(t *testing.T, opts ...stackOpt) *stack {
 		"SHELL=/bin/sh",
 		"LANG=C.UTF-8",
 		"TERM=xterm-256color",
-		"FAKECLAUDE_CCDASH=" + filepath.Join(binDir, "ccdash"),
+		"FAKECLAUDE_CCDASH=" + s.bin,
 		"FAKECLAUDE_ARGS_LOG=" + s.argsLog,
 	}
 	s.env = append(s.env, s.extraEnv...)
 	if s.hub != nil {
 		s.deviceID = s.hub.addDevice(s, s.deviceName)
 	}
-	s.srv = exec.Command(filepath.Join(binDir, "ccdash"), "server")
+	s.srv = exec.Command(s.bin, "server")
 	s.srv.Env = s.env
 	s.srv.Dir = filepath.Join(home, "work")
 	s.srv.Stdout, s.srv.Stderr = s.srvLog, s.srvLog
@@ -222,7 +245,7 @@ func (s *stack) url(p string) string { return fmt.Sprintf("http://127.0.0.1:%d%s
 // ccdash runs a ccdash subcommand in this stack's environment.
 func (s *stack) ccdash(args ...string) string {
 	s.t.Helper()
-	cmd := exec.Command(filepath.Join(binDir, "ccdash"), args...)
+	cmd := exec.Command(s.bin, args...)
 	cmd.Env = s.env
 	cmd.Dir = filepath.Join(s.home, "work")
 	out, err := cmd.CombinedOutput()
