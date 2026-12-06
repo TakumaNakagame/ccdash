@@ -526,10 +526,6 @@ func (h *hubProc) addDevice(s *stack, name string) string {
 	return out.Device.ID
 }
 
-<<<<<<< Updated upstream
-=======
-
->>>>>>> Stashed changes
 // online waits until the device's tunnel is up.
 func (h *hubProc) online(id string) {
 	h.t.Helper()
