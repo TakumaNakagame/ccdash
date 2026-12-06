@@ -105,11 +105,13 @@
     ],
     "web": [
      "an open chat clears the session's NEW mark after the dwell"
+    ],
+    "tui": [
+     "TestTUISeen"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -240,11 +242,11 @@
     ],
     "android": [
      "questionFromScreen"
+    ],
+    "tui": [
+     "TestTUIScreenPrompt"
     ]
-   },
-   "e2e_todo": [
-    "tui"
-   ]
+   }
   },
   {
    "id": "pty",
@@ -278,11 +280,11 @@
     ],
     "android": [
      "composerReachesClaude"
+    ],
+    "tui": [
+     "TestTUINewSession"
     ]
-   },
-   "e2e_todo": [
-    "tui"
-   ]
+   }
   },
   {
    "id": "pty-socket",
@@ -484,11 +486,13 @@
     ],
     "web": [
      "the title button generates a title with claude -p"
+    ],
+    "tui": [
+     "TestTUITitles"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -592,11 +596,13 @@
     ],
     "web": [
      "the common note is edited from the device settings and kept by the host"
+    ],
+    "tui": [
+     "TestTUICommonBrief"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -757,11 +763,13 @@
     ],
     "mcp": [
      "TestFlowScheduleRestartViaMCP"
+    ],
+    "tui": [
+     "TestTUIRestart"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -792,11 +800,13 @@
     "core": [
      "TestFlowSelfUpdate",
      "TestFlowSelfUpdateBadChecksum"
+    ],
+    "tui": [
+     "TestTUIUpdate"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -867,11 +877,13 @@
     ],
     "web": [
      "usage figures render for the device"
+    ],
+    "tui": [
+     "TestTUIUsage"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {
@@ -902,11 +914,13 @@
     ],
     "web": [
      "the device's settings are shown read-only"
+    ],
+    "tui": [
+     "TestTUISettings"
     ]
    },
    "e2e_todo": [
-    "android",
-    "tui"
+    "android"
    ]
   },
   {

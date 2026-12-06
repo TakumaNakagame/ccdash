@@ -13,6 +13,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"github.com/TakumaNakagame/ccdash/internal/i18n"
 	"strings"
 	"time"
 
@@ -179,7 +180,7 @@ func (m *model) restartBand() string {
 		if b.Num > 0 {
 			ref = fmt.Sprintf("#%d", b.Num)
 		}
-		waits = append(waits, ref+" "+b.Why)
+		waits = append(waits, ref+" "+i18n.Reason(b.Why))
 	}
 	msg := "⟳ ccdash restart scheduled"
 	if len(waits) > 0 {
@@ -229,7 +230,7 @@ func (m *model) restartBox() (string, []modalButton) {
 				if b.Num > 0 {
 					ref = fmt.Sprintf("#%d", b.Num)
 				}
-				lines = append(lines, "    - "+runewidth.Truncate(ref+" "+b.Why+"  "+b.Title, inner-6, "…"))
+				lines = append(lines, "    - "+runewidth.Truncate(ref+" "+i18n.Reason(b.Why)+"  "+b.Title, inner-6, "…"))
 			}
 		}
 		lines = append(lines, "")
