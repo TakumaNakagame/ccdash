@@ -635,7 +635,14 @@ func (s *Server) handleSessionStart(w http.ResponseWriter, r *http.Request) {
 	// one after a collector restart, would come back unread). Fresh starts
 	// and clears are real activity.
 	fresh := p.Source != "resume"
-	if err := s.ensureSessionAt(r, p, model.StatusActive, fresh, fresh); err != nil {
+	// A resumed claude waits for input; it isn't working. (A session
+	// killed mid-turn — every hosted one at a collector restart — used to
+	// stay "working" until the next discovery scan.)
+	status := model.StatusActive
+	if !fresh {
+		status = model.StatusIdle
+	}
+	if err := s.ensureSessionAt(r, p, status, fresh, fresh); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
