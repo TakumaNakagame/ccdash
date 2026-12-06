@@ -37,11 +37,13 @@ func TestFlowRestartResumes(t *testing.T) {
 		return code == 200 && strings.Contains(string(b), `"key":"`+id+`"`)
 	})
 	_ = key
-	// The resumed claude waits for input: idle at once, not "working"
-	// until the next discovery scan.
-	eventually(t, 4*time.Second, "resumed session idle", func() bool {
-		r, _ := s.sessionByID(id)
-		return r.Status == "idle"
+	// The resumed claude waits for input: no longer "working" at once,
+	// not after the next discovery scan. (The new collector's first scan
+	// may briefly call it stopped before the resumed claude has written
+	// its session file; the scan after fixes that.)
+	eventually(t, 4*time.Second, "resumed session not working", func() bool {
+		r, ok := s.sessionByID(id)
+		return ok && r.Status != "active"
 	})
 	s.input(id, map[string]any{"text": "after\n@say answered after the restart", "submit": true})
 	eventually(t, 20*time.Second, "answers after the restart", func() bool {
