@@ -21,3 +21,5 @@ ccdash-server.log
 e2e/web/node_modules/
 e2e/web/test-results/
 e2e/web/playwright-report/
+# go test -c / -cpuprofile leave the test binary in the package directory
+*.test
