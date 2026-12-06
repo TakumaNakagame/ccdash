@@ -29,3 +29,24 @@ removing the "not pinned" condition from AutoArchive fails it at once.
 The fast path (`may` pre-checks) masks exactly what running every regexp masks —
 25,000 generated strings per run plus `FuzzStringMatchesRegexps`. See
 `docs/perf/hook.md`.
+
+## Past fixes as properties
+
+Each bug fixed before is pinned by a property over generated input
+(`testing/quick`; tricky text from `internal/proptest`), not by the one case that
+broke:
+
+| fix | property | test |
+|---|---|---|
+| baa9865 / 36dc6c8 (open redirect after login) | `safeNext` never leads off the hub, whatever `next` is | `hub.TestSafeNextNeverLeaves` |
+| upload naming (pasted into claude as one word) | the name part is letters, digits, `- _ .` only, after `-` / `.` | `server.TestUploadNameIsOneSafeWord` |
+| 0f255f2 (refs across machines) | a shown ref finds its session (as shown, lower-case, `#N`, `N`) and no other | `model.TestRefRoundTrip` |
+| colour stride | consecutive numbers never share a colour | `model.TestConsecutiveColorsDiffer` |
+| e83aca1 (update check offered older releases) | `Newer` is a strict order; a release beats its pre-release | `selfupdate.TestNewerIsAnOrder` |
+| messages / handoff-mcp keystrokes | what `plaintext.Check` passes starts with none of `/ ! # -`, has no control character, and passes again unchanged | `plaintext.TestCheckPassesOnlyPlainText` |
+| model flag injection | an accepted model name is one plain argument, never a flag | `settings.TestValidModelIsOneSafeArgument` |
+| 7b056ca (window title spilling onto the live pane) | the OSC filter gives the same output however the stream is chunked, only drops bytes ≥ 0x80 | `server.TestStrFilterStreams` |
+| LoadTail (30 MB transcripts) | a tail read is exactly the end of a full read | `transcript.TestLoadTailIsASuffix` |
+
+Mutation checks: making the OSC filter forget its state between writes, or letting
+`plaintext.Check` accept a leading `-`, fails the property at once.
