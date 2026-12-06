@@ -20,6 +20,12 @@ func TestFlowRestartResumes(t *testing.T) {
 	t.Parallel()
 	s := newStack(t)
 	key, id := s.idleSession("survive a restart\n@say before", nil)
+	// A turn still running when the collector restarts.
+	s.input(key, map[string]any{"text": "busy\n@sleep 60s", "submit": true})
+	eventually(t, 10*time.Second, "working", func() bool {
+		r, _ := s.sessionByID(id)
+		return r.Status == "active"
+	})
 	s.postOK("/api/restart", map[string]any{"when": "now", "by": "e2e"})
 	eventually(t, 30*time.Second, "claude resumed after the restart", func() bool {
 		b, _ := os.ReadFile(s.argsLog)
@@ -31,6 +37,12 @@ func TestFlowRestartResumes(t *testing.T) {
 		return code == 200 && strings.Contains(string(b), `"key":"`+id+`"`)
 	})
 	_ = key
+	// The resumed claude waits for input: idle at once, not "working"
+	// until the next discovery scan.
+	eventually(t, 4*time.Second, "resumed session idle", func() bool {
+		r, _ := s.sessionByID(id)
+		return r.Status == "idle"
+	})
 	s.input(id, map[string]any{"text": "after\n@say answered after the restart", "submit": true})
 	eventually(t, 20*time.Second, "answers after the restart", func() bool {
 		return strings.Contains(s.transcriptText(id), "answered after the restart")
