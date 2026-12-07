@@ -219,6 +219,9 @@ is depends on GitHub) and closes the dialog without updating.
 - The English TUI's restart band showed the wait reason in Japanese. Fixed.
 - The Android app's session menu cancelled its own request when it closed
   (pin, watch later, archive, title…): fixed in the app.
+- The Android app's document preview stayed on 読み込み中… under the e2e
+  tests although the bytes had arrived (read only inside the dialog): fixed in
+  the app.
 
 - The title came from the transcript on the discovery tick, so a new session was
   untitled in every list for up to ~10 s — fixed: the UserPromptSubmit hook sets it

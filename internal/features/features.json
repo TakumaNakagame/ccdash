@@ -953,7 +953,8 @@
     ],
     "android": [
      "diffReviewFromChat",
-     "newSessionListsDirectories"
+     "newSessionListsDirectories",
+     "previewOfWrittenReport"
     ]
    }
   },
