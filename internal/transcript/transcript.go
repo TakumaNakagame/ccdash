@@ -33,6 +33,27 @@ type Message struct {
 	ToolInput string // pretty-ish single-line for KindToolUse
 	IsError   bool   // for KindToolResult
 	UUID      string // the transcript entry's uuid (several messages can share one)
+	// From / FromColor: the outside sender that typed this prompt and its
+	// colour (docs/decisions/0013-external-senders.md). Never set by the
+	// parser: a viewer fills them from ccdash's records (MarkSenders).
+	From      string
+	FromColor string
+}
+
+// MarkSenders sets From / FromColor on the user messages that outside
+// senders typed, matched by transcript entry uuid.
+func MarkSenders(msgs []Message, byUUID map[string][2]string) {
+	if len(byUUID) == 0 {
+		return
+	}
+	for i := range msgs {
+		if msgs[i].Kind != KindUser || msgs[i].UUID == "" {
+			continue
+		}
+		if v, ok := byUUID[msgs[i].UUID]; ok {
+			msgs[i].From, msgs[i].FromColor = v[0], v[1]
+		}
+	}
 }
 
 // Load reads the entire transcript file and returns parsed messages in

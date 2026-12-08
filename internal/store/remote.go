@@ -326,6 +326,16 @@ func (r *Remote) SetChildrenSeen(ctx context.Context, sessionID string, at time.
 		map[string]int64{"at": at.UnixMilli()}, nil)
 }
 
+// ExtInputs: an older collector has no route (404) — nothing to mark.
+func (r *Remote) ExtInputs(ctx context.Context, sessionID string) ([]model.ExtInput, error) {
+	var out []model.ExtInput
+	err := r.doJSON(ctx, 5*time.Second, http.MethodGet, sessionPath(sessionID, "inputs"), nil, nil, &out)
+	if err != nil && strings.Contains(err.Error(), ": 404 Not Found") {
+		return nil, nil
+	}
+	return out, err
+}
+
 func (r *Remote) Briefs(ctx context.Context, sessionID string) ([]model.Brief, error) {
 	var out []model.Brief
 	err := r.doJSON(ctx, 5*time.Second, http.MethodGet, sessionPath(sessionID, "brief"), nil, nil, &out)
