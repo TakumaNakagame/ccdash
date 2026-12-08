@@ -47,6 +47,11 @@ Japanese body text gets `line-height: 1.6`; UI chrome (rows, buttons) 1.4.
   flashing once as it turns unread — the operator asked to see at a glance
   which sessions replied. On a phone the list also lifts unread rows into a
   新着 block at the top (「新着を上に」).
+  **Outside senders** are the other: a prompt an outside sender typed as
+  the operator (Poco, Grok; docs/decisions/0013-external-senders.md) is a
+  bubble on a ground tinted with that sender's colour (16 % over `--panel`,
+  `--text` ink) with a sender dot and 「<名前>から」 over the text, instead of
+  the accent — the operator asked to see where an input came from.
 - **Status is words, in Japanese.** 作業中 / 待機中 / 停止 / 要対応 / 未確認 —
   not `active` / `idle` / `stopped` pills. A dot + muted text; only 要対応 and
   NEW may be filled, because they ask for action.

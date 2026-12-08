@@ -1457,6 +1457,9 @@ async function devicePage(opts = {}) {
           h("div", { class: "row brief-entry" },
             h("div", { class: "grow" }, h("div", {}, T("共通の注意")), h("div", { class: "sub" }, T("統括（MCP の start_session）が始めるセッションの依頼文の末尾に、毎回付ける文です。"))),
             h("button", { type: "button", class: "btn small", onclick: () => commonBrief(one) }, T("編集"))),
+          h("div", { class: "row brief-entry" },
+            h("div", { class: "grow" }, h("div", {}, T("外部の送り手")), h("div", { class: "sub" }, T("ポコや Grok など、あなたの入力をセッションに届けるプログラム。届いた文の吹き出しの色と名前。"))),
+            h("button", { type: "button", class: "btn small", onclick: () => sendersDialog(one) }, T("編集"))),
           h("div", { class: "list" }, rows.map((r) => h("div", { class: "item", style: "cursor:default", title: r.help },
           h("div", { class: "grow" }, h("div", {}, r.label), h("div", { class: "sub" }, r.help)),
           h("span", { class: "chip" + (r.value === true ? " idle" : "") }, r.value === true ? "ON" : r.value === false ? "OFF" : String(r.value ?? "")))),
@@ -2696,6 +2699,61 @@ function projectSettings(name, id) {
   });
 }
 
+// sendersDialog shows a host's outside senders (0013) and edits how their
+// inputs look: label and colour. Adding one, its token and removing it
+// are `ccdash sender` on that machine only — never here.
+function sendersDialog(id) {
+  dialog(async (body, close) => {
+    let ds = [];
+    try { ds = await onlineDevices(); } catch {}
+    id = id || lastHost();
+    if (!ds.some((d) => d.id === id && d.online)) id = ds.find((d) => d.online)?.id || id;
+    if (!id) {
+      body.append(h("p", {}, T("接続中のホストがありません。")), h("div", { class: "actions" }, h("button", { class: "btn" }, T("閉じる"))));
+      return;
+    }
+    const box = h("div", { class: "col" });
+    const paint = async () => {
+      const host = id;
+      box.replaceChildren(h("p", { class: "muted small" }, T("読み込み中…")));
+      let list = null, attach = true;
+      try { attach = !!(await deviceInfo(host)).attachEnabled; } catch {}
+      try { list = (await dev(host).get("/api/senders")) || []; } catch {}
+      if (host !== id) return;
+      if (list == null) {
+        box.replaceChildren(h("p", { class: "attach-off small" }, T("このホストの ccdash は古いため、外部の送り手を扱えません。ccdash を更新してください。")));
+        return;
+      }
+      const rows = list.map((x) => {
+        const label = h("input", { type: "text", value: x.label, maxlength: 24, class: "grow", disabled: !attach, "aria-label": T("表示名") });
+        const color = h("input", { type: "color", value: x.color, disabled: !attach, "aria-label": T("色") });
+        const save = async () => {
+          try {
+            await dev(host).post(`/api/senders/${encodeURIComponent(x.name)}`, { label: label.value.trim(), color: color.value });
+            toast(T("「{0}」を保存しました", label.value.trim() || x.name));
+          } catch (e) { toast(e.message); }
+        };
+        const used = x.last_used_at ? T("最後に使った日時: {0}", new Date(x.last_used_at).toLocaleString()) : T("まだ使われていません");
+        return h("div", { class: "col" },
+          h("div", { class: "sender-row" }, h("span", { class: "name mono small" }, x.name), label, color,
+            h("button", { type: "button", class: "btn small", disabled: !attach, onclick: save }, T("保存"))),
+          h("div", { class: "muted small" }, used));
+      });
+      box.replaceChildren(...[
+        !attach ? h("p", { class: "attach-off small" }, T("このホストは attach が OFF のため、ここでは編集できません（そのホストで ccdash sender set を使ってください）。")) : null,
+        ...(rows.length ? rows : [h("p", { class: "muted small" }, T("登録された送り手はありません。"))]),
+        h("p", { class: "muted small" }, T("送り手から届いた文は、あなたの入力として扱われ、チャットではその色の吹き出しに「〇〇から」と付きます。承認の確認画面や作業中のセッションには届きません。")),
+        h("p", { class: "muted small" }, T("追加・トークンの作り直し・削除は、そのホストで ccdash sender を使います（トークンはここには表示しません）。")),
+      ].filter(Boolean));
+    };
+    body.append(h("h1", {}, T("外部の送り手")),
+      hostPicker(ds, id, (v) => { id = v; paint(); }),
+      box,
+      h("div", { class: "actions" }, h("button", { class: "btn" }, T("閉じる"))));
+    paint();
+  });
+}
+
 // commonBrief edits a host's common note: the text appended to every
 // brief an orchestrating session sends there, whatever the project.
 function commonBrief(id) {
@@ -3125,7 +3183,7 @@ function parseTranscript(entries, opts = {}) {
             items.push({ kind: "bashout", stdout: tag("stdout").trimEnd(), stderr: tag("stderr").trimEnd() });
             continue;
           }
-          items.push({ kind: "user", text: t });
+          items.push(e.uuid ? { kind: "user", text: t, uuid: e.uuid } : { kind: "user", text: t });
         } else {
           items.push({ kind: "assistant", text: t });
         }
@@ -3327,6 +3385,33 @@ function askCard(it, ctx) {
 // (<pasted_content id="…"> … </pasted_content id="…">): typed text stays
 // as is, each paste becomes a collapsed block.
 const PASTE_RE = /<pasted_content id="[^"]*">\n?([\s\S]*?)\n?<\/pasted_content id="[^"]*">/g;
+// >>> senders
+// What an outside sender typed as the operator (docs/decisions/0013):
+// the collector lists it per session (GET /api/sessions/{id}/inputs) with
+// the transcript entry it became. markSenders puts the sender on those
+// prompts (it.src) and says whether one is still waiting for its entry;
+// senderBubble draws the bubble on a ground tinted with the sender's
+// colour, under "<label>から". The Android app's twin is
+// logic/Senders.kt — keep the two alike.
+const SENDER_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+function markSenders(items, inputs, now = Date.now()) {
+  const by = new Map();
+  let waiting = false;
+  for (const x of inputs || []) {
+    if (x.entry_uuid) by.set(x.entry_uuid, { label: x.label || x.sender, color: SENDER_COLOR_RE.test(x.color) ? x.color : "", sender: x.sender });
+    else if (now - Date.parse(x.delivered_at) < 120000) waiting = true;
+  }
+  for (const it of items) if (it.kind === "user" && it.uuid && by.has(it.uuid)) it.src = by.get(it.uuid);
+  return waiting;
+}
+function senderBubble(it) {
+  const src = it.src;
+  return h("div", { class: "bubble user ext", style: src.color ? `--sender:${src.color}` : null, title: T("{0} から届いた入力（本人の入力として扱われます）", src.label) },
+    h("div", { class: "ext-from" }, h("span", { class: "ext-dot", "aria-hidden": "true" }), T("{0}から", src.label)),
+    ...userText(it.text));
+}
+// <<< senders
+
 function userText(text) {
   const out = [];
   let at = 0;
@@ -3848,6 +3933,7 @@ function renderItemRaw(it, ctx) {
   if (it.kind === "tool" && it.name === "AskUserQuestion" && ctx) return askCard(it, ctx);
   switch (it.kind) {
     case "user":
+      if (it.src) return senderBubble(it);
       return h("div", { class: "bubble user" + (it.queued ? " queued" : ""), title: it.queued ? T("作業中に送信") : null }, ...userText(it.text));
     case "image":
       return h("a", { class: "chat-img " + it.role, href: it.src, target: "_blank", rel: "noopener" }, h("img", { src: it.src, alt: T("画像"), loading: "lazy" }));
@@ -5660,6 +5746,20 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
   const TAIL = tile ? 98304 : 393216; // a tile shows less; "older history" still loads more
   let entries = [], hasOlder = false, loadedBytes = 0, loadingOlder = false;
   const tailURL = (bytes) => `/api/sessions/${encodeURIComponent(sid)}/transcript?mode=tail&bytes=${bytes}`;
+  // Outside senders' inputs (markSenders). fresh: the transcript was just
+  // re-read; otherwise only while one is still unmatched. True when a
+  // prompt got its sender.
+  let senderInputs = [], sendersPending = false, sendersOld = false;
+  const loadSenders = async (fresh) => {
+    if (sendersOld || !sid) return false;
+    if (fresh || sendersPending) {
+      try { senderInputs = (await d.get(`/api/sessions/${encodeURIComponent(sid)}/inputs`)) || []; }
+      catch (e) { if (e.status === 403 || e.status === 404) sendersOld = true; return false; }
+    }
+    const before = items.filter((x) => x.src).length;
+    sendersPending = markSenders(items, senderInputs);
+    return items.filter((x) => x.src).length !== before;
+  };
   const splice = (fresh) => {
     const firstID = fresh.find((e) => e.uuid)?.uuid;
     const at = firstID ? entries.findIndex((e) => e.uuid === firstID) : -1;
@@ -6025,6 +6125,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
       loadedBytes = full ? stat.size : want;
       hasOlder = !full;
       items = parseTranscript(entries);
+      markSenders(items, senderInputs);
       loadingOlder = false;
       render(false);
       scroller.scrollTop = scroller.scrollHeight - fromBottom;
@@ -6061,7 +6162,10 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     return out.filter(Boolean);
   };
   let shown = new Map(); // signature → nodes drawn by the last render
-  const sigs = new WeakMap(); // item → JSON (items are only mutated inside parseTranscript)
+  // item → JSON (items are only mutated inside parseTranscript, and by
+  // markSenders — which resets this when it marks a drawn item).
+  let sigs = new WeakMap();
+  const sigsReset = () => { sigs = new WeakMap(); };
   const toolOpen = new Map(); // tool_use id → open, as the operator left it
   log.addEventListener("toggle", (e) => {
     const k = e.target.dataset?.tool;
@@ -6338,6 +6442,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
           hasOlder = stat.size > TAIL;
         }
         items = parseTranscript(entries);
+        await loadSenders(true);
         const users = items.filter((x) => x.kind === "user").map((x) => x.text);
         // Drop a placeholder once its text shows up in any user turn (it may
         // be merged with other text, e.g. after an image or a queued line),
@@ -6345,6 +6450,8 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
         pendingSends = pendingSends.filter((p) => Date.now() - p.at < 120000 && !(p.match && users.some((u) => u.includes(p.match))));
         render(stick);
       } else {
+        // An input whose entry the collector hasn't matched yet: ask again.
+        if (sendersPending && await loadSenders(false)) sigsReset();
         render(atBottom());
       }
     } else {

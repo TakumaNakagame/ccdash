@@ -203,6 +203,62 @@ type Brief struct {
 // receiving collector's inbox until it can be handed to the session's
 // claude, and afterwards as the record of what was said. Times are zero
 // until they happen.
+// Sender is an outside program the operator registered to type into
+// hosted sessions as themselves (docs/decisions/0013-external-senders.md):
+// a relay that has already confirmed the operator wrote the text. Label and
+// Color are how the portal / app / TUI mark what it typed. The token is
+// never part of it.
+type Sender struct {
+	Name       string    `json:"name"`
+	Label      string    `json:"label"`
+	Color      string    `json:"color"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastUsedAt time.Time `json:"last_used_at,omitzero"`
+}
+
+// ExtInput is one text an outside sender typed into a session. Label and
+// Color are the sender's at the time. EntryUUID is the transcript entry
+// that text became, once found ("" until then): clients mark that entry.
+// ValidSenderName: the name a sender is registered and addressed by — a
+// short lower-case word ("poco", "grok").
+func ValidSenderName(n string) bool {
+	if n == "" || len(n) > 32 {
+		return false
+	}
+	for i, r := range n {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || i > 0 && (r == '-' || r == '_')) {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidSenderLabel: what the UIs show for a sender — one line, at most 24
+// characters, no control characters.
+func ValidSenderLabel(l string) bool {
+	if l == "" || len([]rune(l)) > 24 || strings.TrimSpace(l) != l {
+		return false
+	}
+	for _, r := range l {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 || r == 0x2028 || r == 0x2029 {
+			return false
+		}
+	}
+	return true
+}
+
+type ExtInput struct {
+	ID          int64     `json:"id"`
+	SessionID   string    `json:"session_id"`
+	Sender      string    `json:"sender"`
+	Label       string    `json:"label"`
+	Color       string    `json:"color"`
+	Ref         string    `json:"ref,omitempty"`
+	Text        string    `json:"text"`
+	DeliveredAt time.Time `json:"delivered_at"`
+	EntryUUID   string    `json:"entry_uuid,omitempty"`
+}
+
 type Message struct {
 	ID        int64  `json:"id"`
 	SessionID string `json:"session_id"`

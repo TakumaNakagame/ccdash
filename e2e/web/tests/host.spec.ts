@@ -56,7 +56,7 @@ test("the common note is edited from the device settings and kept by the host", 
   const note = uniq("common note");
   await page.goto(`/#/d/${dev}`);
   await page.getByText("端末の設定（閲覧のみ）").click();
-  await page.locator("details.settings-box .brief-entry").getByRole("button", { name: "編集" }).click();
+  await page.locator("details.settings-box .brief-entry").filter({ hasText: "共通の注意" }).getByRole("button", { name: "編集" }).click();
   const dlg = page.locator("#dlg");
   await dlg.getByLabel("共通の注意").fill(note);
   await dlg.getByRole("button", { name: "保存" }).click();
@@ -66,6 +66,26 @@ test("the common note is edited from the device settings and kept by the host", 
     // Every orchestrated start gets the note: leave none behind.
     await request.put(api("/api/brief-common"), { data: { brief: "" } });
   }
+});
+
+test("an outside sender's label and colour are edited from the device settings", async ({ page, request }) => {
+  const label = uniq("G").slice(0, 20);
+  await page.goto(`/#/d/${dev}`);
+  await page.getByText("端末の設定（閲覧のみ）").click();
+  await page.locator("details.settings-box .brief-entry").filter({ hasText: "外部の送り手" }).getByRole("button", { name: "編集" }).click();
+  const dlg = page.locator("#dlg");
+  const row = dlg.locator(".sender-row").filter({ hasText: "grok" });
+  await row.getByLabel("表示名").fill(label);
+  await row.getByLabel("色").fill("#22c55e");
+  await row.getByRole("button", { name: "保存" }).click();
+  await expect.poll(async () => {
+    const list: { name: string; label: string; color: string }[] = await (await request.get(api("/api/senders"))).json();
+    const g = list.find((x) => x.name === "grok");
+    return `${g?.label} ${g?.color}`;
+  }).toBe(`${label} #22c55e`);
+  // No token is ever on this page.
+  await expect(dlg).not.toContainText("ccdx_");
+  await expect(dlg).toContainText("ccdash sender");
 });
 
 test("a task shows in the task list and is marked done there", async ({ page, request }) => {

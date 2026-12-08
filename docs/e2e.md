@@ -144,6 +144,7 @@ Layers: **C** collector + DB (hooks, API), **M** `ccdash mcp`, **H** hub + tunne
 | P1-5 | login expired → banner → sign in again | `TestFlowLogin`, web: login bar | ✓ | | ✓ | ✓ | – | |
 | P1-6 | image / file upload from the chat reaches claude | – | | | | | | |
 | P1-7 | roles: global / project orchestrator routing | – | | | | | | |
+| P1-8 | an outside sender (`ccdash sender add`) types into a session that waits for an answer; the prompt is the operator's (no header), matched to its entry, marked with the sender | `TestFlowOutsideSender`, web: sender bubble, sender dialog | ✓ | | ✓ | ✓ | – | |
 | P2 | TUI, handoff-mcp, read tokens, OIDC, hub replicas | – | | | | | | |
 
 Counts (2026-12-04): 12 flows end to end through C (+M / H where they apply), 8 of
@@ -181,6 +182,7 @@ table below is the same data for reading (2026-12-04). ○ yes · × no · △ p
 | roles, children | ○ | ○ | ○ | ○ |
 | decisions inbox | ○ | ○ | △ children window | △ `my_sessions` |
 | brief / messages view | ○ | ○ | × | ○ |
+| outside senders (relayed input marked) | ○ | ○ | △ transcript pane | ― |
 | tasks | ○ | ○ | ○ | ○ |
 | projects: set, color, order, notes, dir | ○ | ○ | △ notes / dir via CLI | ○ |
 | project rename | × | × | × | ○ |
@@ -202,8 +204,8 @@ Twins with a shared fixture (identical copies in ccdash-android): `orchtree.json
 The portal specs (`e2e/web/tests`): `portal.spec.ts` (list, approval, decisions,
 question, composer), `chat.spec.ts` (one session's chat: NEW / seen, tool headline,
 status line, pin / watch later, titles, projects, children pane, file pane,
-terminal) and `host.spec.ts` (new-session dialog with model / effort, devices,
-settings, common note, tasks, usage, restart, update, login); `helpers.ts` has
+terminal, an outside sender's bubble) and `host.spec.ts` (new-session dialog with model / effort, devices,
+settings, common note, outside senders, tasks, usage, restart, update, login); `helpers.ts` has
 `start()` and friends. Two of them stop short on purpose: the restart spec keeps a
 session busy so the scheduled restart never fires, and cancels it from the bar;
 the update spec makes the page's device list say a release is out (whether one

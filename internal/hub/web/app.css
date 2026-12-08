@@ -262,6 +262,15 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .bubble { padding: 10px 14px; border-radius: 14px; max-width: 100%; word-break: break-word; overflow-wrap: anywhere; }
 .bubble.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); white-space: pre-wrap; border-bottom-right-radius: 4px; max-width: 85%; }
 .bubble.user.pending { opacity: .55; }
+/* Typed by an outside sender as the operator (0013): a ground tinted with
+   the sender's colour instead of the accent, and "<label>から" over it. */
+.bubble.user.ext { --sender: var(--muted); background: color-mix(in srgb, var(--sender) 16%, var(--panel)); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--sender) 45%, transparent); }
+.bubble.user.ext .ext-from { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); margin-bottom: 2px; }
+.bubble.user.ext .ext-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sender); flex: none; }
+.sender-row { display: flex; align-items: center; gap: 8px; }
+.sender-row input[type=color] { width: 40px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: none; }
+.sender-row .name { min-width: 5em; }
 .bubble.assistant { align-self: stretch; background: transparent; padding: 2px 2px; }
 .bubble.assistant .md-h { font-weight: 700; margin-top: 6px; }
 .bubble.assistant .md-gap { height: 8px; }

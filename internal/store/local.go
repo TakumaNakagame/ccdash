@@ -254,6 +254,10 @@ func (l *Local) SetChildrenSeen(ctx context.Context, sessionID string, at time.T
 	return l.db.SetChildrenSeen(ctx, sessionID, at)
 }
 
+func (l *Local) ExtInputs(ctx context.Context, sessionID string) ([]model.ExtInput, error) {
+	return l.db.SessionExtInputs(ctx, sessionID)
+}
+
 func (l *Local) Briefs(ctx context.Context, sessionID string) ([]model.Brief, error) {
 	return l.db.SessionBriefs(ctx, sessionID)
 }

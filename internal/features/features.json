@@ -653,6 +653,47 @@
    }
   },
   {
+   "id": "outside-senders",
+   "title": "Outside senders: relayed input typed as the operator, marked with its sender",
+   "routes": [
+    "GET /ext/sessions",
+    "POST /ext/sessions/{id}/input",
+    "GET /api/sessions/{id}/inputs",
+    "GET /api/senders",
+    "POST /api/senders/{name}"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "partial",
+    "mcp": "n/a"
+   },
+   "marks": {
+    "web": "senderBubble",
+    "android": "markSenders",
+    "tui": "MarkSenders"
+   },
+   "notes": {
+    "tui": "marks the prompt in the transcript pane; the live terminal can't; senders through `ccdash sender`",
+    "mcp": "never: only a person registers a sender, and a sender talks to /ext, not MCP"
+   },
+   "e2e": {
+    "core": [
+     "TestFlowOutsideSender"
+    ],
+    "tui": [
+     "TestSenderMark"
+    ],
+    "web": [
+     "an outside sender's input shows in its colour under its name",
+     "an outside sender's label and colour are edited from the device settings"
+    ],
+    "android": [
+     "senderInputMarkedInChat"
+    ]
+   }
+  },
+  {
    "id": "decisions-inbox",
    "title": "Everything waiting on the operator in one place",
    "routes": [],

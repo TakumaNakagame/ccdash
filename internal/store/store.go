@@ -275,6 +275,10 @@ type Store interface {
 	// Briefs returns what the session was asked to do when ccdash started
 	// it (the kept /pty/start prompts), oldest first.
 	Briefs(ctx context.Context, sessionID string) ([]model.Brief, error)
+	// ExtInputs returns what outside senders typed into the session
+	// (docs/decisions/0013-external-senders.md), oldest first, each with
+	// the transcript entry it became once the collector found it.
+	ExtInputs(ctx context.Context, sessionID string) ([]model.ExtInput, error)
 	// TellSession hands the collector a message for one of its sessions
 	// from that session's parent or child (ccdash mcp's tell_session). The
 	// collector delivers it when the session can take it — never onto an

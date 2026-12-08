@@ -756,7 +756,22 @@ func (m *model) loadTailCmd() tea.Cmd {
 		if err != nil {
 			return tailMsg{path: path, mtime: mtime, err: err}
 		}
-		return tailMsg{path: path, mtime: tail.Mtime, messages: tail.Messages}
+		// What outside senders typed (0013): mark those prompts. One the
+		// collector hasn't matched to its entry yet makes the next tick
+		// read the tail again.
+		relink := false
+		if ins, err := st.ExtInputs(tailCtx, s.SessionID); err == nil && len(ins) > 0 {
+			by := map[string][2]string{}
+			for _, in := range ins {
+				if in.EntryUUID != "" {
+					by[in.EntryUUID] = [2]string{in.Label, in.Color}
+				} else if time.Since(in.DeliveredAt) < 2*time.Minute {
+					relink = true
+				}
+			}
+			transcript.MarkSenders(tail.Messages, by)
+		}
+		return tailMsg{path: path, mtime: tail.Mtime, messages: tail.Messages, relink: relink}
 	}
 }
 
@@ -765,6 +780,7 @@ type tailMsg struct {
 	mtime     time.Time
 	messages  []transcript.Message
 	unchanged bool
+	relink    bool // an outside sender's input isn't matched yet: read again
 	err       error
 }
 
@@ -958,6 +974,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.tailPath = msg.path
 		m.tailMtime = msg.mtime
+		if msg.relink {
+			m.tailMtime = time.Time{}
+		}
 		if !msg.unchanged {
 			m.tailMessages = msg.messages
 		}
@@ -4940,6 +4959,12 @@ func renderTranscriptMessage(msg transcript.Message, width int) []string {
 	switch msg.Kind {
 	case transcript.KindUser:
 		label, rowStyle, labelStyle = "USER", userRowStyle, userLabelStyle
+		if msg.From != "" && mdl.ValidColor(msg.FromColor) {
+			// Typed by an outside sender as the operator (0013): its
+			// label in its colour.
+			label = "USER · " + msg.From
+			labelStyle = lipgloss.NewStyle().Background(lipgloss.Color(msg.FromColor)).Foreground(lipgloss.Color(mdl.InkOn(msg.FromColor))).Bold(true)
+		}
 	case transcript.KindAssistant:
 		label, rowStyle, labelStyle = "CLAUDE", assistantRowStyle, assistantLabelStyle
 	case transcript.KindThinking:

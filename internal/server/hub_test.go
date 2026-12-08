@@ -52,6 +52,18 @@ func TestHubAllowed(t *testing.T) {
 		{"POST", "/api/sessions/abc/message", on, false},
 		{"GET", "/api/sessions/abc/brief?messages=1", on, true},
 		{"GET", "/api/peers", on, false},
+		// Outside senders (senders.go): their inputs and list are reads,
+		// label / colour a person's edit gated by attach; /ext/* and any
+		// way to add one or see a token never come through the hub.
+		{"GET", "/api/sessions/abc/inputs", on, true},
+		{"GET", "/api/senders", on, true},
+		{"POST", "/api/senders/poco", on, true},
+		{"POST", "/api/senders/poco", off, false},
+		{"POST", "/api/senders", on, false},
+		{"DELETE", "/api/senders/poco", on, false},
+		{"PUT", "/api/senders/poco", on, false},
+		{"GET", "/ext/sessions", on, false},
+		{"POST", "/ext/sessions/abc/input", on, false},
 		{"POST", "/api/projects/color", on, true},
 		{"GET", "/api/projects", on, true},
 		{"POST", "/api/sessions/abc/later", on, true},
@@ -272,6 +284,7 @@ func TestHubAllowedLoginNotForPeers(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/login/flow"}, {"POST", "/api/login/start"}, {"POST", "/api/login/code"}, {"POST", "/api/login/cancel"},
 		{"POST", "/api/update"},
+		{"POST", "/api/senders/poco"},
 	} {
 		r := httptest.NewRequest(c.method, c.path, nil)
 		r.Header.Set(tunnel.HeaderPeerID, "dev2")

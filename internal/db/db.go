@@ -128,6 +128,31 @@ func (d *DB) migrate() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_pending ON messages(delivered_at) WHERE delivered_at IS NULL`,
+		// Outside senders (senders.go, docs/decisions/0013): who may type
+		// into a hosted session as the operator, and what each one typed.
+		// Only the token's hash is kept. Never deleted by code but by
+		// `ccdash sender remove`.
+		`CREATE TABLE IF NOT EXISTS senders (
+			name TEXT PRIMARY KEY,
+			label TEXT NOT NULL,
+			color TEXT NOT NULL,
+			token_hash TEXT NOT NULL UNIQUE,
+			created_at INTEGER NOT NULL,
+			last_used_at INTEGER
+		)`,
+		`CREATE TABLE IF NOT EXISTS ext_inputs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			session_id TEXT NOT NULL,
+			sender TEXT NOT NULL,
+			label TEXT NOT NULL,
+			color TEXT NOT NULL,
+			ref TEXT NOT NULL DEFAULT '',
+			text TEXT NOT NULL,
+			delivered_at INTEGER NOT NULL,
+			entry_uuid TEXT
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_ext_inputs_session ON ext_inputs(session_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_ext_inputs_ref ON ext_inputs(sender, ref) WHERE ref != ''`,
 		// Automated runs ccdash must never list (ignore.go).
 		`CREATE TABLE IF NOT EXISTS ignored_sessions (
 			session_id TEXT PRIMARY KEY,
