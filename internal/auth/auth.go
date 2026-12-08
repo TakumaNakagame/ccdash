@@ -7,6 +7,7 @@ package auth
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -71,4 +72,25 @@ func Load() (string, error) {
 
 func tokenPath() (string, error) {
 	return paths.TokenPath()
+}
+
+// SenderTokenPrefix starts every outside sender's token
+// (docs/decisions/0013-external-senders.md), so a leaked one is
+// recognisable and never mistaken for the loopback token.
+const SenderTokenPrefix = "ccdx_"
+
+// NewSenderToken makes a sender token and the hash that is stored for it.
+func NewSenderToken() (token, hash string, err error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", "", err
+	}
+	token = SenderTokenPrefix + hex.EncodeToString(b)
+	return token, HashSenderToken(token), nil
+}
+
+// HashSenderToken is what the senders table keeps of a token.
+func HashSenderToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

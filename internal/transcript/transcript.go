@@ -32,6 +32,7 @@ type Message struct {
 	ToolUseID string // ties tool_use ↔ tool_result
 	ToolInput string // pretty-ish single-line for KindToolUse
 	IsError   bool   // for KindToolResult
+	UUID      string // the transcript entry's uuid (several messages can share one)
 }
 
 // Load reads the entire transcript file and returns parsed messages in
@@ -155,18 +156,25 @@ func parseLine(line []byte) []Message {
 		Subtype   string          `json:"subtype"`
 		Content   string          `json:"content"`
 		Timestamp string          `json:"timestamp"`
+		UUID      string          `json:"uuid"`
 		Message   json.RawMessage `json:"message"`
 	}
 	if err := json.Unmarshal(line, &head); err != nil {
 		return nil
 	}
 	ts := parseTime(head.Timestamp)
+	withUUID := func(ms []Message) []Message {
+		for i := range ms {
+			ms[i].UUID = head.UUID
+		}
+		return ms
+	}
 
 	switch head.Type {
 	case "user":
-		return parseUserMessage(head.Message, ts)
+		return withUUID(parseUserMessage(head.Message, ts))
 	case "assistant":
-		return parseAssistantMessage(head.Message, ts)
+		return withUUID(parseAssistantMessage(head.Message, ts))
 	case "system":
 		// Most system entries are noisy (file-history-snapshot, bridge_status).
 		// Surface only the ones that read like real status updates.

@@ -248,7 +248,7 @@ func (s *Server) tunnelHandler(local bool) http.Handler {
 }
 
 var (
-	hubReadRoute   = regexp.MustCompile(`^/api/(sessions|approvals|projects|usage|usage/sessions|sessions/[^/]+/(transcript|usage|statusline|brief)|tasks|tasks/[^/]+|brief-common|start-info)$`)
+	hubReadRoute   = regexp.MustCompile(`^/api/(sessions|approvals|projects|usage|usage/sessions|sessions/[^/]+/(transcript|usage|statusline|brief|inputs)|tasks|tasks/[^/]+|brief-common|start-info|senders)$`)
 	hubSessionEdit = regexp.MustCompile(`^/api/(sessions/[^/]+/(archive|favorite|later|grid|color|title|group|project|parent|seen)|projects/(color|rename|order))$`)
 	// claude -p runs; summarize.KickoffTitles refuses them itself while
 	// summary_enabled is off.
@@ -264,7 +264,10 @@ var (
 	hubProjectNote = regexp.MustCompile(`^/api/projects/(brief|dir)$`)
 	// An orchestrator role and a project orchestrator's model (role.go):
 	// the operator's edits, never a peer's.
-	hubRoleEdit = regexp.MustCompile(`^/api/(sessions/[^/]+/role|projects/orchestrator)$`)
+	// An outside sender's label / colour (senders.go): the operator's
+	// edit. Adding one, its token and removing it are never on the hub.
+	hubSenderEdit = regexp.MustCompile(`^/api/senders/[a-z0-9][a-z0-9_-]{0,31}$`)
+	hubRoleEdit   = regexp.MustCompile(`^/api/(sessions/[^/]+/role|projects/orchestrator)$`)
 	// A message between a parent and a child session on two machines
 	// (message.go) — for peers only, see hubAllowed.
 	hubMessage = regexp.MustCompile(`^/api/sessions/[^/]+/message$`)
@@ -303,6 +306,17 @@ func hubAllowed(r *http.Request, cfg settings.Settings) (bool, string) {
 		// same gate as starting one.
 		if r.Header.Get(tunnel.HeaderPeerID) != "" {
 			return false, "not available through the hub to another device: only the operator changes roles"
+		}
+		if !cfg.AttachEnabled {
+			return false, "attach is OFF on this device"
+		}
+		return true, ""
+	case r.Method == http.MethodPost && hubSenderEdit.MatchString(p):
+		// How an outside sender's input looks (label, colour): the
+		// operator's, never another joined device's. No token is shown or
+		// made here.
+		if r.Header.Get(tunnel.HeaderPeerID) != "" {
+			return false, "not available through the hub to another device: only the operator edits senders"
 		}
 		if !cfg.AttachEnabled {
 			return false, "attach is OFF on this device"

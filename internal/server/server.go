@@ -227,6 +227,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/usage/sessions", wrap(s.handleAPIUsageSessions))
 	s.mux.HandleFunc("GET /api/settings", wrap(s.handleAPISettingsList))
 	s.mux.HandleFunc("PUT /api/settings/{key}", wrap(s.handleAPISettingSet))
+	// Outside senders (senders.go): /ext/* takes a sender's token only.
+	ext := func(h func(http.ResponseWriter, *http.Request, model.Sender)) http.HandlerFunc {
+		return s.rateLimited(s.senderAuth(h))
+	}
+	s.mux.HandleFunc("GET /ext/sessions", ext(s.handleExtSessions))
+	s.mux.HandleFunc("POST /ext/sessions/{id}/input", ext(s.handleExtInput))
+	s.mux.HandleFunc("GET /api/sessions/{id}/inputs", wrap(s.handleAPIInputs))
+	s.mux.HandleFunc("GET /api/senders", wrap(s.handleAPISenders))
+	s.mux.HandleFunc("POST /api/senders/{name}", wrap(s.handleAPISenderSet))
 }
 
 // requireToken wraps a handler so requests without a matching X-Ccdash-Token
@@ -442,6 +451,7 @@ func (s *Server) refreshDiscovery(ctx context.Context) error {
 		s.maybeAutoArchive(ctx, time.Now())
 		s.maybeAutoTitle(ctx, time.Now())
 		s.applyPTYProjects(ctx)
+		s.linkExtInputs(ctx, "")
 	}()
 
 	accs, err := accounts.Load()
