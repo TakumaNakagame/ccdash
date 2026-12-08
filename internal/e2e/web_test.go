@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +47,9 @@ func TestWebPortal(t *testing.T) {
 	ls := newStack(t, joined(lh, "web-login"), withEnv("FAKECLAUDE_LOGGED_OUT=1"))
 	lh.online(ls.deviceID)
 
+	senderTok := senderToken(t, s, "poco", "ポコ", "#f97316")
+	senderToken(t, s, "grok", "Grok", "#3b82f6") // edited by the senders dialog spec
+
 	args := []string{"playwright", "test", "--reporter=line"}
 	if sh := os.Getenv("CCDASH_WEB_SHARD"); sh != "" {
 		args = append(args, "--shard="+sh)
@@ -55,10 +59,24 @@ func TestWebPortal(t *testing.T) {
 	cmd.Env = append(os.Environ(),
 		"CCDASH_HUB="+h.url, "CCDASH_DEV="+s.deviceID, "CCDASH_WORK="+s.work(),
 		"CCDASH_LOGIN_HUB="+lh.url, "CCDASH_LOGIN_DEV="+ls.deviceID,
+		"CCDASH_COLLECTOR="+s.url(""), "CCDASH_SENDER_TOKEN="+senderTok,
 	)
 	out, err := cmd.CombinedOutput()
 	t.Logf("playwright:\n%s", tail(string(out), 6000))
 	if err != nil {
 		t.Fatalf("playwright: %v", err)
 	}
+}
+
+// senderToken registers an outside sender on the stack's machine
+// (`ccdash sender add`) and returns its token.
+func senderToken(t *testing.T, s *stack, name, label, color string) string {
+	t.Helper()
+	for _, line := range strings.Split(s.ccdash("sender", "add", name, "--label", label, "--color", color), "\n") {
+		if strings.HasPrefix(line, "ccdx_") {
+			return strings.TrimSpace(line)
+		}
+	}
+	t.Fatal("ccdash sender add printed no token")
+	return ""
 }

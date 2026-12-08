@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { api, chatURL, idle, menu, row, start, uniq, work } from "./helpers";
+import { api, chatURL, env, idle, menu, row, start, uniq, work } from "./helpers";
 
 // What the operator does inside one session's chat: read it, organize it,
 // look at its files and its terminal.
@@ -136,4 +136,23 @@ test("the terminal view connects to claude's screen and types into it", async ({
   await box.fill("@say typed through xterm");
   await box.press("Enter");
   await expect(page.locator(".xterm-rows")).toContainText("typed through xterm");
+});
+
+test("an outside sender's input shows in its colour under its name", async ({ page, request }) => {
+  const { sid } = await start(request, "relay check\n@say which one?\n@mcp set_status {\"status\":\"answer\",\"note\":\"pick A or B\"}");
+  await idle(request, sid);
+  // The sender talks to the collector itself (/ext is never on the hub).
+  const send = () => request.post(`${env("CCDASH_COLLECTOR")}/ext/sessions/${sid}/input`, {
+    headers: { Authorization: `Bearer ${env("CCDASH_SENDER_TOKEN")}` },
+    data: { text: "B にする\n@say relayed ok", require_wait: ["answer"], ref: uniq("web") },
+  });
+  // claude takes input a few seconds after it started (messageBoot).
+  await expect.poll(async () => (await send()).status(), { timeout: 30_000, intervals: [1000] }).toBe(200);
+  await page.goto(chatURL(sid));
+  const bubble = page.locator(".bubble.user.ext").filter({ hasText: "B にする" });
+  await expect(bubble).toBeVisible({ timeout: 20_000 });
+  await expect(bubble.locator(".ext-from")).toHaveText("ポコから");
+  expect(await bubble.getAttribute("style")).toContain("#f97316");
+  // A prompt the operator typed stays the accent bubble.
+  await expect(page.locator(".bubble.user:not(.ext)").filter({ hasText: "relay check" })).toBeVisible();
 });

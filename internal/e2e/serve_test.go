@@ -40,7 +40,10 @@ func TestServeStack(t *testing.T) {
 	}
 	s := newStack(t, append(opts, joined(h, "e2e-device"))...)
 	h.online(s.deviceID)
-	b, _ := json.Marshal(map[string]string{"hub": h.url, "device": s.deviceID, "work": s.work()})
+	// collector + sender_token: an outside sender ("poco", label ポコ) for
+	// a client's test of how a relayed input looks (0013).
+	b, _ := json.Marshal(map[string]string{"hub": h.url, "device": s.deviceID, "work": s.work(),
+		"collector": s.url(""), "sender_token": senderToken(t, s, "poco", "ポコ", "#f97316")})
 	if err := os.WriteFile(out+".tmp", b, 0o644); err != nil {
 		t.Fatal(err)
 	}
