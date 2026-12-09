@@ -35,8 +35,13 @@ func (s *Server) setStatus(ctx context.Context, status, note, session string) (a
 	if err := s.st.SetWait(ctx, x.SessionID, status, note); err != nil {
 		return nil, err
 	}
-	return map[string]any{"session": refsOf([]model.Session{x})[0], "status": status, "shown_as": model.WaitLabel(status), "note": note}, nil
+	return map[string]any{"session": refsOf([]model.Session{x})[0], "status": status, "shown_as": model.WaitLabel(status), "note": note, "next": statusNext}, nil
 }
+
+// statusNext rides every set_status result: the result is the last thing
+// the model reads before it writes, and a model that had already written its
+// report used to write it a second time here (statusRule).
+const statusNext = "Now end the turn: write your final message once. If you already wrote it before this call, end the turn without repeating it."
 
 // selfSession finds the claude session this server runs under. Claude Code
 // starts MCP servers as its children and keeps ~/.claude/sessions/<pid>.json

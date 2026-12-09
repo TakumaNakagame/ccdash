@@ -52,7 +52,7 @@ func TestInstructionsFit(t *testing.T) {
 
 	// The status rule keeps its meaning.
 	for _, want := range []string{
-		"follow it in every session", "Right before you end a turn", "call set_status once",
+		"follow it in every session", "Right before you end a turn", "call set_status\nonce", "after the call",
 		"- answer:", "- action:", "- report:", "- background:",
 		"one short line in the operator's language", "Declare it every turn, even a short", "Don't call it mid-turn while you keep working",
 	} {
