@@ -80,7 +80,7 @@ func (s *Server) tools() []map[string]any {
 
 var statusTool = map[string]any{
 	"name": "set_status",
-	"description": "Tell the operator what this session hands back at the end of the turn — call it once, right before your final message. " +
+	"description": "Tell the operator what this session hands back at the end of the turn — call it once, then write your final message once, after the call (never the report before the call and again after it). " +
 		"answer = you wait for their answer / decision; action = they must do something themselves first; " +
 		"report = done, the message just reports; background = you wait on something else (CI, a build, a task) and continue by yourself. " +
 		"note: one short line in the operator's language (what you need / what you report). The status shows in ccdash (TUI, portal, app) and answer / action mark the session \"needs you\".",

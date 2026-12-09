@@ -39,10 +39,13 @@ const RulesWithin = 2000
 
 // statusRule is the rule that makes ccdash's "needs you" work. Its meaning
 // must not drift: four statuses, right before the end of the turn, every
-// turn, never mid-turn.
+// turn, never mid-turn — and the call comes BEFORE the final message, which
+// is written once: a model that wrote its report first used to write it
+// again after the call's result (about 1 % of calls, Opus, and once a
+// session did it, it kept doing it).
 const statusRule = `Status rule — follow it in every session that has these tools: the operator juggles many
-sessions and can't tell which ones wait on them. Right before you end a turn (the message
-that hands control back to the operator), call set_status once with what you hand back:
+sessions and can't tell which ones wait on them. Right before you end a turn, call set_status
+once, then write your final message once, after the call (not before it and again after):
 - answer: you asked the operator a question or for a decision and can't go on without it
 - action: the operator has to do something themselves first (log in, run or approve
   something outside this session, check a device, merge, restart…)

@@ -362,8 +362,14 @@ func TestSetStatus(t *testing.T) {
 	if _, err := srv.call(ctx, "set_status", json.RawMessage(`{"status":"maybe","note":"x"}`)); err == nil {
 		t.Fatal("accepted an unknown status")
 	}
-	if _, err := srv.call(ctx, "set_status", json.RawMessage(`{"status":"answer","note":"どちらの案で\n進めますか？"}`)); err != nil {
+	res, err := srv.call(ctx, "set_status", json.RawMessage(`{"status":"answer","note":"どちらの案で\n進めますか？"}`))
+	if err != nil {
 		t.Fatal(err)
+	}
+	// The result tells the model to write its final message once: without
+	// it, a report written before the call came back a second time.
+	if b, _ := json.Marshal(res); !strings.Contains(string(b), "without repeating it") {
+		t.Fatalf("set_status result lacks the write-once note: %s", b)
 	}
 	got, _, _ := d.GetSession(ctx, "me")
 	if got.Wait != model.WaitAnswer || got.WaitNote != "どちらの案で 進めますか？" || got.WaitAt.IsZero() {
