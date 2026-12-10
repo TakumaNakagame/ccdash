@@ -136,6 +136,10 @@ type ptyStartReq struct {
 	// caller's own part of it, for the kept brief.
 	notes []string
 	own   string
+	// sender: the outside sender that asked for this start (POST
+	// /ext/start, sendermcp.go); never from JSON. Only with it may Parent
+	// be model.SenderParent(sender.Name).
+	sender *model.Sender
 }
 
 // modelArgs is the --model / --effort part of claude's command line: what
@@ -258,7 +262,8 @@ func (s *Server) spawnPTY(req ptyStartReq) (string, int, int, error) {
 	if !validOrigin(req.Origin) {
 		return "", 0, http.StatusBadRequest, fmt.Errorf("origin must be 1-32 of a-z, 0-9 and -")
 	}
-	if !validParent(req.Parent) || !validParent(req.ParentHost) {
+	senderParent := req.sender != nil && req.Parent == model.SenderParent(req.sender.Name) && req.ParentHost == ""
+	if !senderParent && !validParent(req.Parent) || !validParent(req.ParentHost) {
 		return "", 0, http.StatusBadRequest, fmt.Errorf("parent / parentHost must be at most 128 of a-z, A-Z, 0-9, - and _")
 	}
 	// An orchestrator starts — and resumes — with what its role says:
@@ -332,6 +337,12 @@ func (s *Server) spawnPTY(req ptyStartReq) (string, int, int, error) {
 	entry.cwd = req.Cwd
 	if req.ResumeID == "" {
 		entry.role = rs.role
+	}
+	if senderParent && req.Prompt != "" && req.ResumeID == "" {
+		// The chats mark the first message as the sender's
+		// (ext_inputs); recorded once the session id is known.
+		entry.extStart = &model.ExtInput{Sender: req.sender.Name, Label: req.sender.Label, Color: req.sender.Color,
+			Text: redact.String(strings.TrimSpace(req.Prompt)), DeliveredAt: time.Now()}
 	}
 	if err := sess.Start(); err != nil {
 		return "", 0, http.StatusInternalServerError, fmt.Errorf("pty start: %v", err)
@@ -670,12 +681,13 @@ func (s *Server) applyPTYProjects(ctx context.Context) {
 		parentHost string
 		briefID    int64
 		role       string
+		extStart   *model.ExtInput
 	}
 	var jobs []job
 	s.ptyMu.Lock()
 	for k, e := range s.ptyMap {
-		if (e.project != "" || e.origin != "" || e.parent != "" || e.briefID != 0 || e.role != "") && !e.projectDone && !strings.HasPrefix(k, "pid-") {
-			jobs = append(jobs, job{e, k, e.project, e.origin, e.parent, e.parentHost, e.briefID, e.role})
+		if (e.project != "" || e.origin != "" || e.parent != "" || e.briefID != 0 || e.role != "" || e.extStart != nil) && !e.projectDone && !strings.HasPrefix(k, "pid-") {
+			jobs = append(jobs, job{e, k, e.project, e.origin, e.parent, e.parentHost, e.briefID, e.role, e.extStart})
 		}
 	}
 	s.ptyMu.Unlock()
@@ -700,6 +712,19 @@ func (s *Server) applyPTYProjects(ctx context.Context) {
 			if err := s.db.LinkBrief(ctx, j.briefID, j.sid); err != nil {
 				log.Printf("pty brief %s: %v", j.sid, err)
 				continue
+			}
+		}
+		if j.extStart != nil {
+			in := *j.extStart
+			in.SessionID, in.Ref = j.sid, model.ExtStartRef+j.sid
+			if _, dup, err := s.db.ExtInputByRef(ctx, in.Sender, in.Ref); err != nil {
+				log.Printf("pty start input %s: %v", j.sid, err)
+				continue
+			} else if !dup {
+				if _, err := s.db.InsertExtInput(ctx, in); err != nil {
+					log.Printf("pty start input %s: %v", j.sid, err)
+					continue
+				}
 			}
 		}
 		if j.project != "" && sess.Project == "" {

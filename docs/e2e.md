@@ -145,6 +145,7 @@ Layers: **C** collector + DB (hooks, API), **M** `ccdash mcp`, **H** hub + tunne
 | P1-6 | image / file upload from the chat reaches claude | – | | | | | | |
 | P1-7 | roles: global / project orchestrator routing | – | | | | | | |
 | P1-8 | an outside sender (`ccdash sender add`) types into a session that waits for an answer; the prompt is the operator's (no header), matched to its entry, marked with the sender | `TestFlowOutsideSender`, web: sender bubble, sender dialog | ✓ | | ✓ | ✓ | – | |
+| P1-9 | `ccdash mcp --sender` (a front end behind an MCP gateway): `start_session` makes a child whose parent is the sender, its request is marked as the sender's, `my_sessions` lists it, `tell_session` arrives under the sender's `[ccdash 伝言]` line; nothing else is offered | `TestFlowMCPSender`, web: sender-started row and bubble | ✓ | ✓ | ✓ | ✓ | – | |
 | P2 | TUI, handoff-mcp, read tokens, OIDC, hub replicas | – | | | | | | |
 
 Counts (2026-12-04): 12 flows end to end through C (+M / H where they apply), 8 of

@@ -215,6 +215,7 @@ func (d *DB) migrate() error {
 		`ALTER TABLE projects ADD COLUMN orchestrator_model TEXT`,
 		`ALTER TABLE projects ADD COLUMN orchestrator_effort TEXT`,
 		`ALTER TABLE sessions ADD COLUMN file_view TEXT`,
+		`ALTER TABLE senders ADD COLUMN children_seen_at INTEGER`,
 	} {
 		if _, err := d.sql.Exec(alter); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("migrate alter: %w", err)

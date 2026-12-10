@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { api, chatURL, env, idle, menu, row, start, uniq, work } from "./helpers";
+import { api, chatURL, env, idle, menu, row, sessionOfKey, start, uniq, work } from "./helpers";
 
 // What the operator does inside one session's chat: read it, organize it,
 // look at its files and its terminal.
@@ -155,4 +155,23 @@ test("an outside sender's input shows in its colour under its name", async ({ pa
   expect(await bubble.getAttribute("style")).toContain("#f97316");
   // A prompt the operator typed stays the accent bubble.
   await expect(page.locator(".bubble.user:not(.ext)").filter({ hasText: "relay check" })).toBeVisible();
+});
+
+test("a session an outside sender started carries the sender's name in the list and its request in the sender's colour", async ({ page, request }) => {
+  // ccdash mcp --sender poco starts it through the collector's /ext/start.
+  const r = await request.post(`${env("CCDASH_COLLECTOR")}/ext/start`, {
+    headers: { Authorization: `Bearer ${env("CCDASH_SENDER_TOKEN")}` },
+    data: { cwd: work, prompt: "poco's job\n@say poco job done" },
+  });
+  expect(r.ok(), `POST /ext/start: ${r.status()} ${await r.text()}`).toBeTruthy();
+  const sid = await sessionOfKey(request, (await r.json()).ptyKey);
+  await idle(request, sid);
+  expect((await row(request, sid))?.parent).toBe("sender:poco");
+  await page.goto("/#/s");
+  const chip = page.locator(`.srow[data-sid="${sid}"]`).first().locator(".chip.via.sender");
+  await expect(chip).toHaveText("ポコ", { timeout: 20_000 });
+  await page.goto(chatURL(sid));
+  const bubble = page.locator(".bubble.user.ext").filter({ hasText: "poco's job" });
+  await expect(bubble).toBeVisible({ timeout: 20_000 });
+  await expect(bubble.locator(".ext-from")).toHaveText("ポコから");
 });

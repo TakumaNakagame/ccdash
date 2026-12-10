@@ -27,7 +27,8 @@ import (
 type Remote struct {
 	baseURL string
 	token   string
-	bearer  bool // send the token as Authorization: Bearer (a hub peer) instead of X-Ccdash-Token
+	bearer  bool   // send the token as Authorization: Bearer (a hub peer) instead of X-Ccdash-Token
+	ptyList string // the PTY list's path: "" = /pty/ (a Sender reads /ext/pty)
 	client  *http.Client
 }
 
@@ -52,6 +53,13 @@ func NewHubPeer(baseURL, deviceToken string) *Remote {
 	r := NewRemote(baseURL, deviceToken)
 	r.bearer = true
 	return r
+}
+
+func (r *Remote) ptyPath() string {
+	if r.ptyList != "" {
+		return r.ptyList
+	}
+	return "/pty/"
 }
 
 // mutationTimeout caps small write requests (archive/favorite/title/group/project/
@@ -292,7 +300,7 @@ func (r *Remote) SendInput(ctx context.Context, ptyKey string, in Input) error {
 // WaitingSpawns reads the collector's GET /pty.
 func (r *Remote) WaitingSpawns(ctx context.Context) ([]WaitingSpawn, error) {
 	var rows []ptyRow
-	if err := r.doJSON(ctx, 10*time.Second, http.MethodGet, "/pty/", nil, nil, &rows); err != nil {
+	if err := r.doJSON(ctx, 10*time.Second, http.MethodGet, r.ptyPath(), nil, nil, &rows); err != nil {
 		return nil, err
 	}
 	return waitingOf(rows), nil
@@ -300,7 +308,7 @@ func (r *Remote) WaitingSpawns(ctx context.Context) ([]WaitingSpawn, error) {
 
 func (r *Remote) PTYs(ctx context.Context) ([]PTY, error) {
 	var rows []PTY
-	err := r.doJSON(ctx, 10*time.Second, http.MethodGet, "/pty/", nil, nil, &rows)
+	err := r.doJSON(ctx, 10*time.Second, http.MethodGet, r.ptyPath(), nil, nil, &rows)
 	return rows, err
 }
 
@@ -324,6 +332,16 @@ func (r *Remote) SetParent(ctx context.Context, sessionID, parent, parentHost st
 func (r *Remote) SetChildrenSeen(ctx context.Context, sessionID string, at time.Time) error {
 	return r.doJSON(ctx, mutationTimeout, http.MethodPost, sessionPath(sessionID, "children-seen"), nil,
 		map[string]int64{"at": at.UnixMilli()}, nil)
+}
+
+// Senders: an older collector has no route (404) — no senders.
+func (r *Remote) Senders(ctx context.Context) ([]model.Sender, error) {
+	var out []model.Sender
+	err := r.doJSON(ctx, 5*time.Second, http.MethodGet, "/api/senders", nil, nil, &out)
+	if err != nil && strings.Contains(err.Error(), ": 404 Not Found") {
+		return nil, nil
+	}
+	return out, err
 }
 
 // ExtInputs: an older collector has no route (404) — nothing to mark.
@@ -360,7 +378,7 @@ func (r *Remote) Peers(ctx context.Context) (map[string]string, error) {
 // HostedSessions reads the collector's GET /pty.
 func (r *Remote) HostedSessions(ctx context.Context) ([]string, error) {
 	var rows []ptyRow
-	if err := r.doJSON(ctx, 10*time.Second, http.MethodGet, "/pty/", nil, nil, &rows); err != nil {
+	if err := r.doJSON(ctx, 10*time.Second, http.MethodGet, r.ptyPath(), nil, nil, &rows); err != nil {
 		return nil, err
 	}
 	return hostedOf(rows), nil

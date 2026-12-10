@@ -91,13 +91,17 @@ const (
 )
 
 type model struct {
-	ctx         context.Context
-	store       store.Store
-	remote      RemoteInfo
-	width       int
-	height      int
-	allSessions []mdl.Session // unfiltered, latest from DB
-	sessions    []mdl.Session // post-project-filter — what the list actually renders
+	// senderLabels: outside senders' labels by name (senders.go), for the
+	// "↳<sender>" mark on sessions a sender started; nil until loaded.
+	senderLabels  map[string]string
+	sendersLoaded time.Time
+	ctx           context.Context
+	store         store.Store
+	remote        RemoteInfo
+	width         int
+	height        int
+	allSessions   []mdl.Session // unfiltered, latest from DB
+	sessions      []mdl.Session // post-project-filter — what the list actually renders
 	// The orchestrator tree (orchtree.go). sessMeta is the layout entry of
 	// each row of sessions (bucket, depth, parent mark); treeIdx the parent
 	// links of allSessions, rebuilt on every applyGroupFilter. orchFolded
@@ -958,13 +962,15 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.selSess < 0 {
 			m.selSess = 0
 		}
-		seen := m.markSelectedSeen()
+		seen := tea.Batch(m.markSelectedSeen(), m.wantSenders())
 		if cur := m.currentSessionID(); cur != "" && cur != prev {
 			return m, tea.Batch(m.loadTailCmd(), seen)
 		}
 		if seen != nil {
 			return m, seen
 		}
+	case sendersMsg:
+		m.senderLabels = map[string]string(msg)
 	case eventsMsg:
 		m.events = []mdl.Event(msg)
 	case tailMsg:

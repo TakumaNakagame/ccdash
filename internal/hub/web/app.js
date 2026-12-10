@@ -2251,7 +2251,7 @@ function viaChip(p) {
 
 function sessionRow(id, s, live, info, showGroup, sel = null, brief = null, hostName = "", projectChip = false, tree = null) {
   const chips = [];
-  const vc = viaChip(tree?.via);
+  const vc = viaChip(tree?.via) || senderParentChip(s, id);
   if (vc) chips.push(vc);
   if (projectChip && s.project) {
     const c = projectColorOf(s.project, s.project_color);
@@ -3398,7 +3398,8 @@ function markSenders(items, inputs, now = Date.now()) {
   const by = new Map();
   let waiting = false;
   for (const x of inputs || []) {
-    if (x.entry_uuid) by.set(x.entry_uuid, { label: x.label || x.sender, color: SENDER_COLOR_RE.test(x.color) ? x.color : "", sender: x.sender });
+    if (x.entry_uuid) by.set(x.entry_uuid, { label: x.label || x.sender, color: SENDER_COLOR_RE.test(x.color) ? x.color : "", sender: x.sender,
+      start: typeof x.ref === "string" && x.ref.startsWith(SENDER_START_REF) });
     else if (now - Date.parse(x.delivered_at) < 120000) waiting = true;
   }
   for (const it of items) if (it.kind === "user" && it.uuid && by.has(it.uuid)) it.src = by.get(it.uuid);
@@ -3406,11 +3407,37 @@ function markSenders(items, inputs, now = Date.now()) {
 }
 function senderBubble(it) {
   const src = it.src;
-  return h("div", { class: "bubble user ext", style: src.color ? `--sender:${src.color}` : null, title: T("{0} から届いた入力（本人の入力として扱われます）", src.label) },
+  // start: the request a sender's start_session started the session with
+  // (written by the front end's model, docs/decisions/0014).
+  const title = src.start ? T("{0} がセッションを起動したときの依頼", src.label) : T("{0} から届いた入力（本人の入力として扱われます）", src.label);
+  return h("div", { class: "bubble user ext", style: src.color ? `--sender:${src.color}` : null, title },
     h("div", { class: "ext-from" }, h("span", { class: "ext-dot", "aria-hidden": "true" }), T("{0}から", src.label)),
     ...userText(it.text));
 }
+// Sessions an outside sender started (ccdash mcp --sender, 0014) have the
+// parent "sender:<name>": the list marks them with the sender's name and
+// colour (senderParentChip; the looks come from the host's /api/senders).
+const SENDER_PARENT = "sender:", SENDER_START_REF = "start:";
+function senderOfParent(p) { return typeof p === "string" && p.startsWith(SENDER_PARENT) ? p.slice(SENDER_PARENT.length) : ""; }
 // <<< senders
+const senderLooks = new Map(); // device id → Map(name → {label, color})
+function senderLook(dev, name) {
+  if (!senderLooks.has(dev)) {
+    const m = new Map();
+    senderLooks.set(dev, m);
+    sharedGet(dev, "/api/senders", 60000).then((list) => {
+      for (const x of list || []) m.set(x.name, { label: x.label || x.name, color: SENDER_COLOR_RE.test(x.color) ? x.color : "" });
+    }).catch(() => setTimeout(() => senderLooks.delete(dev), 60000));
+  }
+  return senderLooks.get(dev).get(name) || { label: name, color: "" };
+}
+function senderParentChip(s, dev) {
+  const name = senderOfParent(s.parent);
+  if (!name) return null;
+  const look = senderLook(dev, name);
+  return h("span", { class: "chip via sender", style: look.color ? `--sender:${look.color}` : null, title: T("{0} が起動したセッション", look.label) },
+    h("span", { class: "ext-dot", "aria-hidden": "true" }), look.label);
+}
 
 function userText(text) {
   const out = [];

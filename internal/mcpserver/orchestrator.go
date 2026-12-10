@@ -294,7 +294,7 @@ func (s *Server) mySessions(ctx context.Context, sinceLast bool) (any, error) {
 	}
 	now := s.now()
 	var since time.Time
-	me, meErr := s.findSession(ctx, self)
+	me, meErr := s.callerRow(ctx, self)
 	if meErr == nil {
 		since = me.ChildrenSeenAt
 	}
@@ -407,7 +407,7 @@ func (s *Server) mySessions(ctx context.Context, sinceLast bool) (any, error) {
 	if finishedMore > 0 {
 		out["finished_note"] = fmt.Sprintf("the %d most recent of %d finished children; archive_finished with children_only tidies them away", finishedMax, finishedMax+finishedMore)
 	}
-	if meErr == nil {
+	if meErr == nil && s.sender == "" {
 		if r := (located{x: me, h: s.selfHost(ctx)}).ref(); r != "" {
 			out["parent"] = r
 		}
@@ -453,6 +453,9 @@ func (s *Server) mySessions(ctx context.Context, sinceLast bool) (any, error) {
 	}
 	if total == 0 {
 		out["note"] = "this session has no children: start_session makes one, adopt_session takes over an existing session"
+		if s.sender != "" {
+			out["note"] = "you have started no session yet (or they are all archived): start_session makes one"
+		}
 	}
 	if len(hs) > 1 {
 		out["hosts"] = hostNames(hs)
@@ -575,8 +578,11 @@ func (s *Server) tellSession(ctx context.Context, ref, hostArg, text string) (an
 	if ref == "" {
 		return nil, fmt.Errorf(`session is required: one of your children, or "parent"`)
 	}
-	me, meErr := s.findSession(ctx, self)
+	me, meErr := s.callerRow(ctx, self)
 	var l located
+	if s.sender != "" && (strings.EqualFold(ref, "orchestrator") || strings.EqualFold(ref, "parent")) {
+		return nil, fmt.Errorf("session must be one of the sessions you started (my_sessions lists them)")
+	}
 	if strings.EqualFold(ref, "orchestrator") {
 		if meErr != nil {
 			return nil, fmt.Errorf("can't look up your own session: %w", meErr)
@@ -616,7 +622,7 @@ func (s *Server) tellSession(ctx context.Context, ref, hostArg, text string) (an
 		return nil, err
 	}
 	fromRef := ""
-	if meErr == nil {
+	if meErr == nil && s.sender == "" {
 		fromRef = (located{x: me, h: s.selfHost(ctx)}).ref()
 	}
 	told, err := l.h.st.TellSession(ctx, x.SessionID, store.Tell{Text: text, FromSession: self, FromRef: fromRef})

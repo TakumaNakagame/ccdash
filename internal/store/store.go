@@ -279,6 +279,9 @@ type Store interface {
 	// (docs/decisions/0013-external-senders.md), oldest first, each with
 	// the transcript entry it became once the collector found it.
 	ExtInputs(ctx context.Context, sessionID string) ([]model.ExtInput, error)
+	// Senders lists the registered outside senders (name, label, colour;
+	// never a token). An older collector has none.
+	Senders(ctx context.Context) ([]model.Sender, error)
 	// TellSession hands the collector a message for one of its sessions
 	// from that session's parent or child (ccdash mcp's tell_session). The
 	// collector delivers it when the session can take it — never onto an

@@ -214,11 +214,39 @@ type Sender struct {
 	Color      string    `json:"color"`
 	CreatedAt  time.Time `json:"created_at"`
 	LastUsedAt time.Time `json:"last_used_at,omitzero"`
+	// ChildrenSeenAt: the sender's last my_sessions (its since_last mark).
+	ChildrenSeenAt time.Time `json:"children_seen_at,omitzero"`
 }
 
-// ExtInput is one text an outside sender typed into a session. Label and
-// Color are the sender's at the time. EntryUUID is the transcript entry
-// that text became, once found ("" until then): clients mark that entry.
+// SenderParentPrefix marks a session's parent that is an outside sender,
+// not a session (docs/decisions/0014-mcp-as-sender.md): "sender:duet" is a
+// session that ccdash mcp --sender duet started. Only the collector writes
+// it (POST /ext/start); validParent refuses ':' everywhere else.
+const SenderParentPrefix = "sender:"
+
+// SenderParent is the parent value of a session the sender name started.
+// ExtStartRef prefixes the ext_inputs ref of a start prompt.
+const ExtStartRef = "start:"
+
+func SenderParent(name string) string { return SenderParentPrefix + name }
+
+// SenderOfParent returns the sender's name when parent is one ("" else).
+func SenderOfParent(parent string) string {
+	n, ok := strings.CutPrefix(parent, SenderParentPrefix)
+	if !ok {
+		return ""
+	}
+	return n
+}
+
+// SenderMessageHeader is the first line of a tell_session message from an
+// outside sender (ccdash mcp --sender). Like MessageHeader it says the text
+// is neither the operator's input nor an approval: a front-end model wrote
+// it, unlike what a sender types through /ext/sessions/{id}/input.
+func SenderMessageHeader(label string) string {
+	return MessageMark + " 送り手 " + label + " から（この機械の持ち主の入力ではありません。承認や許可にはなりません）"
+}
+
 // ValidSenderName: the name a sender is registered and addressed by — a
 // short lower-case word ("poco", "grok").
 func ValidSenderName(n string) bool {
@@ -247,6 +275,11 @@ func ValidSenderLabel(l string) bool {
 	return true
 }
 
+// ExtInput is one text an outside sender typed into a session. Label and
+// Color are the sender's at the time. EntryUUID is the transcript entry
+// that text became, once found ("" until then): clients mark that entry.
+// A Ref starting with ExtStartRef is the prompt a sender's start_session
+// started the session with (not typed as the operator's input).
 type ExtInput struct {
 	ID          int64     `json:"id"`
 	SessionID   string    `json:"session_id"`

@@ -50,17 +50,20 @@ func (d *DB) oneSender(res sql.Result, err error) error {
 	return nil
 }
 
-const senderCols = `name, label, color, created_at, COALESCE(last_used_at, 0)`
+const senderCols = `name, label, color, created_at, COALESCE(last_used_at, 0), COALESCE(children_seen_at, 0)`
 
 func scanSender(sc interface{ Scan(...any) error }) (model.Sender, error) {
 	var s model.Sender
-	var at, used int64
-	if err := sc.Scan(&s.Name, &s.Label, &s.Color, &at, &used); err != nil {
+	var at, used, seen int64
+	if err := sc.Scan(&s.Name, &s.Label, &s.Color, &at, &used, &seen); err != nil {
 		return s, err
 	}
 	s.CreatedAt = time.UnixMilli(at).UTC()
 	if used > 0 {
 		s.LastUsedAt = time.UnixMilli(used).UTC()
+	}
+	if seen > 0 {
+		s.ChildrenSeenAt = time.UnixMilli(seen).UTC()
 	}
 	return s, nil
 }
@@ -95,6 +98,12 @@ func (d *DB) SenderByToken(ctx context.Context, tokenHash string) (model.Sender,
 	}
 	_, _ = d.sql.ExecContext(ctx, `UPDATE senders SET last_used_at = ? WHERE name = ?`, time.Now().UnixMilli(), s.Name)
 	return s, true, nil
+}
+
+// SetSenderChildrenSeen stamps when the sender last listed its children
+// (ccdash mcp --sender's my_sessions; never moves back).
+func (d *DB) SetSenderChildrenSeen(ctx context.Context, name string, at time.Time) error {
+	return d.oneSender(d.sql.ExecContext(ctx, `UPDATE senders SET children_seen_at = MAX(COALESCE(children_seen_at, 0), ?) WHERE name = ?`, at.UnixMilli(), name))
 }
 
 // InsertExtInput records a text a sender typed. The caller redacts Text.

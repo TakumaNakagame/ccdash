@@ -23,6 +23,7 @@ func TestToolSchemas(t *testing.T) {
 		"full":      New(st, "test", false),
 		"read-only": New(st, "test", true),
 		"fleet":     New(st, "test", false).WithHubURL("http://127.0.0.1:1").WithFleet(NewFleet("http://127.0.0.1:1", "ccdh_tok")),
+		"sender":    New(store.NewSender("http://127.0.0.1:1", "ccdx_tok"), "test", false).WithSender("duet"),
 	} {
 		var out bytes.Buffer
 		in := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n"

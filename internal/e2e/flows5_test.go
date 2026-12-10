@@ -1,11 +1,13 @@
 package e2e
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -86,5 +88,120 @@ func TestFlowOutsideSender(t *testing.T) {
 	// The loopback token is not a sender token.
 	if code, _ := s.do("GET", "/ext/sessions", nil); code != http.StatusUnauthorized {
 		t.Errorf("/ext with the loopback token = %d", code)
+	}
+}
+
+// F-mcp-sender: `ccdash mcp --sender duet` (docs/decisions/0014) is how a
+// front end behind an MCP gateway hands work over: the sessions it starts
+// have the sender as their parent, their first prompt is marked as the
+// sender's, my_sessions lists them, tell_session reaches them under the
+// sender's [ccdash 伝言] line, and nothing beyond its seven tools is offered.
+func TestFlowMCPSender(t *testing.T) {
+	t.Parallel()
+	s := newStack(t)
+	tok := senderToken(t, s, "duet", "Duet", "#2563eb")
+	cmd := exec.Command(s.bin, "mcp", "--sender", "duet", "--remote-url", s.url(""))
+	cmd.Env = append(append([]string{}, s.env...), "CCDASH_SENDER_TOKEN="+tok)
+	in, _ := cmd.StdinPipe()
+	outPipe, _ := cmd.StdoutPipe()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = in.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	lines := bufio.NewScanner(outPipe)
+	lines.Buffer(make([]byte, 1<<20), 8<<20)
+	id := 0
+	rpc := func(method string, params any) map[string]any {
+		t.Helper()
+		id++
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+		if _, err := in.Write(append(b, '\n')); err != nil {
+			t.Fatalf("write: %v (%s)", err, stderr.String())
+		}
+		if !lines.Scan() {
+			t.Fatalf("%s: no answer (%s)", method, stderr.String())
+		}
+		var resp struct {
+			Result map[string]any
+		}
+		if err := json.Unmarshal(lines.Bytes(), &resp); err != nil {
+			t.Fatalf("%s: %v %s", method, err, lines.Bytes())
+		}
+		return resp.Result
+	}
+	call := func(tool string, args map[string]any) (string, bool) {
+		t.Helper()
+		r := rpc("tools/call", map[string]any{"name": tool, "arguments": args})
+		text := ""
+		if c, _ := r["content"].([]any); len(c) > 0 {
+			text, _ = c[0].(map[string]any)["text"].(string)
+		}
+		isErr, _ := r["isError"].(bool)
+		return text, isErr
+	}
+
+	if ins, _ := rpc("initialize", map[string]any{"protocolVersion": "2025-06-18"})["instructions"].(string); !strings.Contains(ins, `outside sender "duet"`) || strings.Contains(ins, "set_status") {
+		t.Errorf("instructions = %q", ins)
+	}
+	var names []string
+	for _, x := range rpc("tools/list", map[string]any{})["tools"].([]any) {
+		names = append(names, x.(map[string]any)["name"].(string))
+	}
+	if strings.Join(names, ",") != "overview,list_projects,list_sessions,get_session,my_sessions,start_session,tell_session" {
+		t.Errorf("tools = %v", names)
+	}
+	if text, isErr := call("stop_session", map[string]any{"session": "1"}); !isErr || !strings.Contains(text, "not available") {
+		t.Errorf("stop_session = %v %s", isErr, text)
+	}
+
+	text, isErr := call("start_session", map[string]any{"cwd": s.work(), "prompt": "job from duet\n@say duet job done"})
+	if isErr {
+		t.Fatalf("start_session: %s", text)
+	}
+	var started struct {
+		SessionID string `json:"session_id"`
+		Started   string `json:"started"`
+	}
+	_ = json.Unmarshal([]byte(text), &started)
+	sid := started.SessionID
+	if sid == "" {
+		sid = s.sessionOfPTY(started.Started)
+	}
+	eventually(t, 40*time.Second, "the child's row names the sender as its parent", func() bool {
+		x, ok := s.sessionByID(sid)
+		return ok && x.Parent == "sender:duet"
+	})
+	eventually(t, 30*time.Second, "the child does the job", func() bool {
+		return strings.Contains(s.transcriptText(sid), "duet job done")
+	})
+	eventually(t, 30*time.Second, "the first prompt is marked as Duet's", func() bool {
+		var ins []struct {
+			Label     string
+			Ref       string
+			EntryUUID string `json:"entry_uuid"`
+		}
+		s.getJSON("/api/sessions/"+sid+"/inputs", &ins)
+		return len(ins) == 1 && ins[0].Label == "Duet" && strings.HasPrefix(ins[0].Ref, "start:") && ins[0].EntryUUID != ""
+	})
+	if text, isErr := call("my_sessions", map[string]any{}); isErr || !strings.Contains(text, sid) {
+		t.Errorf("my_sessions = %v %s", isErr, text)
+	}
+	if text, isErr := call("tell_session", map[string]any{"session": sid, "text": "one more fact\n@say told ok"}); isErr {
+		t.Fatalf("tell_session: %s", text)
+	}
+	eventually(t, 40*time.Second, "the child gets the message under Duet's line", func() bool {
+		tx := s.transcriptText(sid)
+		return strings.Contains(tx, "送り手 Duet から") && strings.Contains(tx, "told ok")
+	})
+	// A session it didn't start is out of reach.
+	other := s.sessionOfPTY(s.start(map[string]any{"prompt": "mine\n@say ok"}))
+	if text, isErr := call("tell_session", map[string]any{"session": other, "text": "hi"}); !isErr {
+		t.Errorf("tell_session to the operator's own session = %s", text)
+	}
+	// The loopback token doesn't open the sender's routes.
+	if code, _ := s.do("POST", "/ext/start", map[string]any{"cwd": s.work()}); code != http.StatusUnauthorized {
+		t.Errorf("/ext/start with the loopback token = %d", code)
 	}
 }

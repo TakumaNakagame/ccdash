@@ -776,6 +776,8 @@ const EN = {
   "送り手から届いた文は、あなたの入力として扱われ、チャットではその色の吹き出しに「〇〇から」と付きます。承認の確認画面や作業中のセッションには届きません。": "What a sender delivers counts as your own input; the chat shows it in a bubble of its colour marked \"from …\". It never reaches an approval prompt or a busy session.",
   "追加・トークンの作り直し・削除は、そのホストで ccdash sender を使います（トークンはここには表示しません）。": "To add a sender, make a new token or remove one, use ccdash sender on that host (tokens are never shown here).",
   "{0} から届いた入力（本人の入力として扱われます）": "Delivered by {0} (counts as your own input)",
+  "{0} がセッションを起動したときの依頼": "The request {0} started this session with",
+  "{0} が起動したセッション": "Started by {0}",
   "{0}から": "from {0}",
   "統括（MCP の start_session）が始めるセッションの依頼文の末尾に、毎回付ける文です。": "Text appended to the brief of every session an orchestrator starts (MCP start_session).",
   "編集": "Edit",

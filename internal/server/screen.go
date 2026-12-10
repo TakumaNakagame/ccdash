@@ -36,6 +36,7 @@ import (
 	"github.com/creack/pty"
 
 	"github.com/TakumaNakagame/ccdash/internal/attach"
+	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/screen"
 )
 
@@ -82,6 +83,9 @@ type ptyEntry struct {
 	// its row by applyPTYProjects (a resume's role is already on the row).
 	role    string
 	briefID int64
+	// extStart: a sender's start prompt, recorded in ext_inputs with the
+	// session id once it is known (applyPTYProjects).
+	extStart *model.ExtInput
 	// cwd is where the child started; prompt is the dialog a spawn not yet
 	// tied to a session waits on (attentionLoop), e.g. the folder-trust
 	// question. Both guarded by Server.ptyMu.
