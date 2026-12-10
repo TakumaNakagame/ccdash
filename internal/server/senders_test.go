@@ -82,7 +82,8 @@ func TestSenderAuth(t *testing.T) {
 	if r := ext(t, s, "GET", "/ext/sessions", poco, nil); r.status != 200 {
 		t.Errorf("sender token = %d %s", r.status, r.body)
 	}
-	for _, p := range []string{"/api/sessions", "/api/senders", "/pty/", "/api/sessions/x/inputs"} {
+	// Beyond /ext a sender token opens only senderReadRoutes (sendermcp.go).
+	for _, p := range []string{"/api/senders", "/pty/", "/api/settings", "/api/peers", "/api/tasks"} {
 		if r := ext(t, s, "GET", p, poco, nil); r.status != http.StatusUnauthorized {
 			t.Errorf("sender token on %s = %d, want 401", p, r.status)
 		}

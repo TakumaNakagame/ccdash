@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
+	mdl "github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/transcript"
 )
 
@@ -20,5 +23,41 @@ func TestSenderMark(t *testing.T) {
 	got := ansi.Strip(strings.Join(lines, "\n"))
 	if !strings.Contains(got, "USER · ポコ") || strings.Count(got, "USER") != 2 || strings.Count(got, "ポコ") != 1 {
 		t.Errorf("tail =\n%s", got)
+	}
+}
+
+// TestSenderParentMark: a session an outside sender started (parent
+// "sender:<name>", 0014) is marked "↳<label>" in the list — the name until
+// the labels have loaded — and stays a plain root of the tree.
+func TestSenderParentMark(t *testing.T) {
+	m := newModel(context.Background(), nil, RemoteInfo{})
+	m.width, m.height = 120, 40
+	now := time.Now()
+	m.allSessions = []mdl.Session{
+		{SessionID: "kid", Num: 7, Title: "duet's job", Parent: "sender:duet", Status: mdl.StatusIdle, FirstSeen: now, LastSeen: now},
+		{SessionID: "own", Num: 8, Title: "mine", Status: mdl.StatusIdle, FirstSeen: now, LastSeen: now},
+	}
+	m.applyGroupFilter()
+	deco := func(id string) rowDeco {
+		for i, s := range m.sessions {
+			if s.SessionID == id {
+				return m.decoAt(i)
+			}
+		}
+		t.Fatalf("%s not listed", id)
+		return rowDeco{}
+	}
+	if d := deco("kid"); d.via != "duet" {
+		t.Errorf("before the labels: via = %q", d.via)
+	}
+	if d := deco("own"); d.via != "" {
+		t.Errorf("the operator's own session: via = %q", d.via)
+	}
+	m.senderLabels = map[string]string{"duet": "Duet"}
+	if d := deco("kid"); d.via != "Duet" {
+		t.Errorf("with the labels: via = %q", d.via)
+	}
+	if out := ansi.Strip(m.renderSessionsList(80, 40)); !strings.Contains(out, viaMark+"Duet") {
+		t.Errorf("list:\n%s", out)
 	}
 }

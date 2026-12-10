@@ -694,6 +694,51 @@
    }
   },
   {
+   "id": "mcp-as-sender",
+   "title": "A front end behind an MCP gateway hands work over as an outside sender (ccdash mcp --sender)",
+   "routes": [
+    "GET /ext/whoami",
+    "GET /ext/pty",
+    "POST /ext/start",
+    "POST /ext/children-seen",
+    "POST /ext/sessions/{id}/message"
+   ],
+   "platforms": {
+    "web": "yes",
+    "android": "yes",
+    "tui": "yes",
+    "mcp": "yes"
+   },
+   "marks": {
+    "web": "senderParentChip",
+    "android": "senderOfParent",
+    "tui": "senderMark",
+    "mcp": "WithSender"
+   },
+   "notes": {
+    "web": "the list marks a session a sender started with the sender's name and colour; its first request is the sender's bubble",
+    "android": "same as the portal (logic/Senders.kt)",
+    "tui": "↳<sender> on the row; the request is USER · <sender> in the transcript pane"
+   },
+   "e2e": {
+    "core": [
+     "TestFlowMCPSender"
+    ],
+    "mcp": [
+     "TestFlowMCPSender"
+    ],
+    "tui": [
+     "TestSenderParentMark"
+    ],
+    "web": [
+     "a session an outside sender started carries the sender's name in the list and its request in the sender's colour"
+    ],
+    "android": [
+     "senderStartedSessionMarked"
+    ]
+   }
+  },
+  {
    "id": "decisions-inbox",
    "title": "Everything waiting on the operator in one place",
    "routes": [],

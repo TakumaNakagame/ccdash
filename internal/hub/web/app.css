@@ -1125,6 +1125,8 @@ body.tasks-open:not(.side-open) header#top, body.tasks-open:not(.side-open) #res
 .item.srow .badges { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
 .chip.via { background: none; padding: 0; gap: 2px; font-family: var(--mono); }
 .chip.via .ic { width: 12px; height: 12px; }
+.chip.via.sender { --sender: var(--muted); font-family: inherit; gap: 4px; color: var(--muted); }
+.chip.via.sender .ext-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sender); flex: none; }
 .chip.kids { border: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 11px; line-height: 16px; padding: 0 6px; cursor: pointer; }
 .chip.kids:hover { border-color: var(--muted); }
 .chip.kids .ic { width: 12px; height: 12px; color: var(--muted); }

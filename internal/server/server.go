@@ -156,6 +156,10 @@ func (s *Server) routes() {
 	}
 	// Hook events also pass the automated-run gate (ignore.go).
 	hook := func(h http.HandlerFunc) http.HandlerFunc { return wrap(s.ignoreGate(h)) }
+	// A few reads also take a sender's token (sendermcp.go).
+	senderRead := func(h http.HandlerFunc) http.HandlerFunc {
+		return s.rateLimited(s.tokenOrSender(h))
+	}
 	s.mux.HandleFunc("/hooks/session-start", hook(s.handleSessionStart))
 	s.mux.HandleFunc("/hooks/session-end", hook(s.handleSessionEnd))
 	s.mux.HandleFunc("/hooks/user-prompt", hook(s.handleUserPrompt))
@@ -175,9 +179,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/shutdown", wrap(s.handleShutdown))
 	s.mux.HandleFunc("GET "+LocalPortalPath, wrap(s.handleLocalPortal))
 	s.mux.HandleFunc("POST /api/restart", wrap(s.handleRestart))
-	s.mux.HandleFunc("GET /api/restart", wrap(s.handleRestartState))
+	s.mux.HandleFunc("GET /api/restart", senderRead(s.handleRestartState))
 	s.mux.HandleFunc("DELETE /api/restart", wrap(s.handleRestartCancel))
-	s.mux.HandleFunc("GET /api/login", wrap(s.handleLoginState))
+	s.mux.HandleFunc("GET /api/login", senderRead(s.handleLoginState))
 	s.mux.HandleFunc("GET /api/login/flow", wrap(s.handleLoginFlow))
 	s.mux.HandleFunc("POST /api/login/start", wrap(s.handleLoginStart))
 	s.mux.HandleFunc("POST /api/login/code", wrap(s.handleLoginCode))
@@ -189,8 +193,8 @@ func (s *Server) routes() {
 	// on a different host than the collector. Same rate-limit + token
 	// wrapper as the hook routes; nothing here is reachable without the
 	// shared secret.
-	s.mux.HandleFunc("GET /api/sessions", wrap(s.handleAPISessions))
-	s.mux.HandleFunc("GET /api/approvals", wrap(s.handleAPIApprovals))
+	s.mux.HandleFunc("GET /api/sessions", senderRead(s.handleAPISessions))
+	s.mux.HandleFunc("GET /api/approvals", senderRead(s.handleAPIApprovals))
 	s.mux.HandleFunc("POST /api/sessions/{id}/archive", wrap(s.handleAPIArchive))
 	s.mux.HandleFunc("POST /api/sessions/{id}/favorite", wrap(s.handleAPIFavorite))
 	s.mux.HandleFunc("POST /api/sessions/{id}/later", wrap(s.handleAPILater))
@@ -204,10 +208,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/sessions/{id}/project", wrap(s.handleAPIProject))
 	s.mux.HandleFunc("POST /api/sessions/{id}/parent", wrap(s.handleAPIParent))
 	s.mux.HandleFunc("POST /api/sessions/{id}/children-seen", wrap(s.handleAPIChildrenSeen))
-	s.mux.HandleFunc("GET /api/sessions/{id}/brief", wrap(s.handleAPIBrief))
+	s.mux.HandleFunc("GET /api/sessions/{id}/brief", senderRead(s.handleAPIBrief))
 	s.mux.HandleFunc("POST /api/sessions/{id}/message", wrap(s.handleAPIMessage))
 	s.mux.HandleFunc("GET /api/peers", wrap(s.handleAPIPeers))
-	s.mux.HandleFunc("GET /api/projects", wrap(s.handleAPIProjects))
+	s.mux.HandleFunc("GET /api/projects", senderRead(s.handleAPIProjects))
 	s.mux.HandleFunc("POST /api/projects/color", wrap(s.handleAPIProjectColor))
 	s.mux.HandleFunc("POST /api/projects/rename", wrap(s.handleAPIProjectRename))
 	s.mux.HandleFunc("POST /api/projects/order", wrap(s.handleAPIProjectOrder))
@@ -217,13 +221,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/orchestrator", wrap(s.handleAPIProjectOrchestrator))
 	s.mux.HandleFunc("GET /api/brief-common", wrap(s.handleAPIBriefCommon))
 	s.mux.HandleFunc("PUT /api/brief-common", wrap(s.handleAPIBriefCommonSet))
-	s.mux.HandleFunc("GET /api/start-info", wrap(s.handleAPIStartInfo))
+	s.mux.HandleFunc("GET /api/start-info", senderRead(s.handleAPIStartInfo))
 	s.registerTaskRoutes(wrap)
 	s.mux.HandleFunc("POST /api/titles", wrap(s.handleAPITitles))
-	s.mux.HandleFunc("GET /api/sessions/{id}/transcript", wrap(s.handleAPITranscript))
+	s.mux.HandleFunc("GET /api/sessions/{id}/transcript", senderRead(s.handleAPITranscript))
 	s.mux.HandleFunc("GET /api/sessions/{id}/usage", wrap(s.handleAPISessionUsage))
 	s.mux.HandleFunc("GET /api/sessions/{id}/statusline", wrap(s.handleAPIStatusLine))
-	s.mux.HandleFunc("GET /api/usage", wrap(s.handleAPIUsage))
+	s.mux.HandleFunc("GET /api/usage", senderRead(s.handleAPIUsage))
 	s.mux.HandleFunc("GET /api/usage/sessions", wrap(s.handleAPIUsageSessions))
 	s.mux.HandleFunc("GET /api/settings", wrap(s.handleAPISettingsList))
 	s.mux.HandleFunc("PUT /api/settings/{key}", wrap(s.handleAPISettingSet))
@@ -232,8 +236,14 @@ func (s *Server) routes() {
 		return s.rateLimited(s.senderAuth(h))
 	}
 	s.mux.HandleFunc("GET /ext/sessions", ext(s.handleExtSessions))
+	// ccdash mcp --sender (sendermcp.go).
+	s.mux.HandleFunc("GET /ext/whoami", ext(s.handleExtWhoami))
+	s.mux.HandleFunc("GET /ext/pty", ext(s.handleExtPTY))
+	s.mux.HandleFunc("POST /ext/start", ext(s.handleExtStart))
+	s.mux.HandleFunc("POST /ext/children-seen", ext(s.handleExtChildrenSeen))
+	s.mux.HandleFunc("POST /ext/sessions/{id}/message", ext(s.handleExtMessage))
 	s.mux.HandleFunc("POST /ext/sessions/{id}/input", ext(s.handleExtInput))
-	s.mux.HandleFunc("GET /api/sessions/{id}/inputs", wrap(s.handleAPIInputs))
+	s.mux.HandleFunc("GET /api/sessions/{id}/inputs", senderRead(s.handleAPIInputs))
 	s.mux.HandleFunc("GET /api/senders", wrap(s.handleAPISenders))
 	s.mux.HandleFunc("POST /api/senders/{name}", wrap(s.handleAPISenderSet))
 }

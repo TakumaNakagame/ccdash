@@ -220,6 +220,9 @@ schedule_restart only when asked; the to-do list (list_tasks, add_task … — a
 // instructions is what this server tells its client at initialize.
 func (s *Server) instructions() string {
 	multi, links := s.fleet != nil, s.hubURL != ""
+	if s.sender != "" {
+		return senderInstructions(s.sender, links)
+	}
 	role, project := s.myRole(context.Background())
 	if !model.IsOrchestrator(role) {
 		return instructionsFor(s.readOnly, multi, links)

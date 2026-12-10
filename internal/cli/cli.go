@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -29,6 +30,7 @@ import (
 	"github.com/TakumaNakagame/ccdash/internal/hookcfg"
 	"github.com/TakumaNakagame/ccdash/internal/hubcfg"
 	"github.com/TakumaNakagame/ccdash/internal/mcpserver"
+	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/paths"
 	"github.com/TakumaNakagame/ccdash/internal/selfupdate"
 	"github.com/TakumaNakagame/ccdash/internal/server"
@@ -693,7 +695,7 @@ ccdash to also record tmux pane / session and the wrapper PID.`,
 // `claude mcp add ccdash -- ccdash mcp` (add -r to read a remote collector).
 func mcpCmd(rf *remoteFlags, version string) *cobra.Command {
 	var readOnly bool
-	var hubURL string
+	var hubURL, sender string
 	c := &cobra.Command{
 		Use:   "mcp",
 		Short: "Let Claude see and organize ccdash (projects, sessions, status) as an MCP server (stdio)",
@@ -710,10 +712,20 @@ When this machine is joined to a hub ('ccdash hub join'), sessions carry a "url"
 opens their chat in the hub portal — or, failing that, in a running 'ccdash web';
 --hub-url sets or overrides that origin. Once the operator turns on this machine's
 "other machines" access in the hub portal, the tools also reach the other joined
-machines (host argument, list_hosts) through the hub.`,
+machines (host argument, list_hosts) through the hub.
+
+--sender <name> runs it for a front end that is no claude session (behind an
+MCP gateway): the caller is that outside sender ('ccdash sender add'), its
+token in $CCDASH_SENDER_TOKEN, the collector --remote-url (or 'ccdash remote
+set'). It offers overview / list_projects / list_sessions / get_session and
+start_session / my_sessions / tell_session for the sessions it starts
+(docs/decisions/0014-mcp-as-sender.md).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// stdout carries the protocol; keep logs off it.
 			log.SetOutput(os.Stderr)
+			if sender != "" {
+				return runSenderMCP(cmd.Context(), rf, version, sender, hubURL)
+			}
 			st, closeFn, err := openStore(rf)
 			if err != nil {
 				return err
@@ -743,7 +755,38 @@ machines (host argument, list_hosts) through the hub.`,
 	}
 	c.Flags().BoolVar(&readOnly, "read-only", false, "only offer the viewing tools")
 	c.Flags().StringVar(&hubURL, "hub-url", "", "hub origin for session links (default: the hub this machine joined)")
+	c.Flags().StringVar(&sender, "sender", "", "act as this registered outside sender (token in $CCDASH_SENDER_TOKEN; needs a remote collector)")
 	return c
+}
+
+// runSenderMCP is `ccdash mcp --sender`: a store.Sender on the remote
+// collector, checked against the name before anything is served.
+func runSenderMCP(ctx context.Context, rf *remoteFlags, version, name, hubURL string) error {
+	if !model.ValidSenderName(name) {
+		return fmt.Errorf("--sender: %q is not a sender name", name)
+	}
+	tok := strings.TrimSpace(os.Getenv("CCDASH_SENDER_TOKEN"))
+	if !strings.HasPrefix(tok, auth.SenderTokenPrefix) {
+		return fmt.Errorf("--sender needs the sender's token (%s…) in $CCDASH_SENDER_TOKEN", auth.SenderTokenPrefix)
+	}
+	rawURL := rf.remoteURL
+	if rawURL == "" {
+		if cfg, err := clientcfg.Load(); err == nil {
+			rawURL = cfg.Remote.URL
+		}
+	}
+	if rawURL == "" {
+		rawURL = "http://" + net.JoinHostPort(paths.DefaultHost, strconv.Itoa(paths.DefaultPort))
+	}
+	st := store.NewSender(rawURL, tok)
+	who, err := st.Whoami(ctx)
+	if err != nil {
+		return fmt.Errorf("--sender: the collector at %s doesn't take this token (is the sender registered there, and is it up to date?): %w", rawURL, err)
+	}
+	if who.Name != name {
+		return fmt.Errorf("--sender %s: the token belongs to sender %q", name, who.Name)
+	}
+	return mcpserver.New(st, version, false).WithHubURL(hubURL).WithSender(name).Serve(ctx, os.Stdin, os.Stdout)
 }
 
 // trustCmd edits the trusted_dirs setting: folders under which ccdash marks

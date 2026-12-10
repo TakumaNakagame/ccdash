@@ -157,6 +157,9 @@ func (m *model) decoAt(i int) rowDeco {
 			d.via = p.Ref()
 		}
 	}
+	if d.via == "" {
+		d.via = m.senderMark(s) // a session an outside sender started
+	}
 	if m.canFold(s) {
 		d.foldable, d.folded = true, m.orchFolded[s.SessionID]
 	}

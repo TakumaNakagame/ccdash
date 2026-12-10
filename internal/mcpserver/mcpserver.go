@@ -44,6 +44,7 @@ type Server struct {
 	st       store.Store
 	version  string
 	readOnly bool
+	sender   string // --sender: the outside sender this server acts as (sender.go); "" = a claude session
 	hubURL   string // hub origin for session links; "" = not joined, no links
 	fleet    *Fleet // the other hosts through the hub; nil = this machine only (hosts.go)
 	now      func() time.Time
@@ -67,6 +68,9 @@ func New(st store.Store, version string, readOnly bool) *Server {
 }
 
 func (s *Server) tools() []map[string]any {
+	if s.sender != "" {
+		return s.senderTools()
+	}
 	// set_status touches only the caller's own session, so --read-only
 	// keeps it: the status rule holds in every session.
 	// open_file likewise only points the caller's own (or its parent's)
@@ -515,6 +519,9 @@ func init() {
 }
 
 func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (string, error) {
+	if s.sender != "" && !senderOffers(name) {
+		return "", fmt.Errorf("%s is not available: ccdash mcp runs as the outside sender %s", name, s.sender)
+	}
 	if v, ok, err := s.callTask(ctx, name, raw); ok {
 		if err != nil {
 			return "", err

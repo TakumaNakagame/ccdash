@@ -296,6 +296,9 @@ func hubSenderOf(ctx context.Context, deviceID, id string) (parent, role string,
 // messageText is what claude reads: the collector's header line, a blank
 // line, the sender's text.
 func messageText(m model.Message) string {
+	if model.SenderOfParent(m.FromSession) != "" { // ccdash mcp --sender (sendermcp.go)
+		return model.SenderMessageHeader(m.FromRef) + "\n\n" + m.Text
+	}
 	return model.MessageHeader(m.FromHost, m.FromRef) + "\n\n" + m.Text
 }
 
