@@ -173,6 +173,7 @@ type tailEntry struct {
 	lastPrompt time.Time
 	entrypoint string
 	authFailed time.Time
+	connLost   time.Time
 }
 
 // tailTimes returns the newest entry timestamp and the newest real user
@@ -272,7 +273,7 @@ func scanTail(path string, size int64) (t tailEntry) {
 		if off > 0 {
 			lines = lines[1:] // first line is likely cut mid-way
 		}
-		t.lastEntry, t.lastPrompt, t.entrypoint, t.authFailed = time.Time{}, time.Time{}, "", time.Time{}
+		t.lastEntry, t.lastPrompt, t.entrypoint, t.authFailed, t.connLost = time.Time{}, time.Time{}, "", time.Time{}, time.Time{}
 		sawMessage = false
 		for i := len(lines) - 1; i >= 0 && t.lastPrompt.IsZero(); i-- {
 			if t.entrypoint == "" {
@@ -286,6 +287,9 @@ func scanTail(path string, size int64) (t tailEntry) {
 				sawMessage = true
 				if AuthFailedLine(lines[i]) {
 					t.authFailed = ts
+				}
+				if ConnLostLine(lines[i]) {
+					t.connLost = ts
 				}
 			}
 			if t.lastEntry.IsZero() {
@@ -313,6 +317,15 @@ func isMessageLine(line string) bool {
 func AuthFailedLine(line string) bool {
 	return strings.Contains(line, `"isApiErrorMessage":true`) &&
 		strings.Contains(line, `"error":"authentication_failed"`)
+}
+
+// ConnLostLine reports whether a transcript line is Claude Code's API-error
+// entry for a connection that dropped ("API Error: Connection lost
+// mid-response. …") — the network went away under the turn (a dock swap,
+// Wi-Fi ⇄ wired, sleep, a VPN reconnect), not something the session did.
+func ConnLostLine(line string) bool {
+	return strings.Contains(line, `"isApiErrorMessage":true`) &&
+		strings.Contains(line, `"apiError":"connection_failed"`)
 }
 
 // entrypointOf pulls the "entrypoint" field out of a transcript line
@@ -514,4 +527,14 @@ func AuthFailedAt(path string) time.Time {
 		return time.Time{}
 	}
 	return tailTimes(path, info).authFailed
+}
+
+// ConnLostAt is when the transcript's newest message is the lost-connection
+// error (ConnLostLine), else zero.
+func ConnLostAt(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return tailTimes(path, info).connLost
 }

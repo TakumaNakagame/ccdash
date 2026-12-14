@@ -468,7 +468,7 @@ func (s *Server) handlePTYStream(w http.ResponseWriter, r *http.Request, id stri
 	go func() {
 		defer close(copyDone)
 		// brw.Reader first: it may already hold bytes sent with the handshake.
-		_, _ = io.Copy(entry.sess.Pty(), brw.Reader)
+		_, _ = io.Copy(touchWriter{entry, entry.sess.Pty()}, brw.Reader)
 	}()
 
 	select {
@@ -500,6 +500,7 @@ func (s *Server) handlePTYInput(w http.ResponseWriter, r *http.Request, id strin
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
+	entry.touch()
 	if !entry.typeInto(req.Keys, req.Text, req.Paste, req.Submit) {
 		http.Error(w, "pty session exited", http.StatusGone)
 		return
