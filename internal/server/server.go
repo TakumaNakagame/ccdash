@@ -95,6 +95,7 @@ type Server struct {
 	// login: this machine's Claude Code login and the sign-in the portal
 	// runs (login.go).
 	login loginRunner
+	conn  connRunner // lost-connection nudges (connlost.go)
 	// upd: this collector's own ccdash update (update.go).
 	upd updater
 
@@ -346,6 +347,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	go s.attentionLoop(ctx)
 	go s.messageLoop(ctx)
 	go s.loginLoop(ctx)
+	go s.connLoop(ctx)
 	go s.updateLoop(ctx)
 	errCh := make(chan error, len(lns))
 	for _, ln := range lns {

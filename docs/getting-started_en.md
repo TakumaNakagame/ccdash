@@ -214,6 +214,13 @@ A TUI here for another machine's collector over your LAN / VPN; see
 - **Sessions untouched for 7 days are archived** (not pinned ones, project
   members or running ones). `X` shows the archive; `auto_archive_days`
   changes the period (0 = off).
+- **Sessions stopped by a lost connection go on by themselves.** When a dock
+  swap, sleep or a VPN reconnect ends a turn on "API Error: Connection lost
+  mid-response", ccdash types a short "go on" into the sessions it runs once
+  the network is back (never on an approval, a question or mid-turn, never
+  right after you typed; at most 3 times an hour). Turn it off with
+  **Continue after a lost connection**; to also check your VPN, put a command
+  that exits 0 when connected in **Connection check command**.
 - **Skip the "trust this folder?" question** for folders you use often:
   `ccdash trust ~/src`.
 

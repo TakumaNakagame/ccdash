@@ -58,6 +58,11 @@ type ptyEntry struct {
 	// started is when the entry was made: a claude this young is still
 	// coming up and isn't typed into by the message inbox (message.go).
 	started time.Time
+	// typedAt (Unix ns) is the last time a person typed into it — the raw
+	// stream or POST /pty/{id}/input; ccdash's own typing doesn't count.
+	// The lost-connection nudge keeps off a session typed into just now
+	// (connlost.go).
+	typedAt atomic.Int64
 
 	// connected is true while a raw (fullscreen) stream is active. Only one
 	// raw client at a time; screen viewers are unlimited.
@@ -681,4 +686,26 @@ func (s *Server) handlePTYList(w http.ResponseWriter, _ *http.Request) {
 	if err := json.NewEncoder(w).Encode(out); err != nil {
 		log.Printf("pty list: %v", err)
 	}
+}
+
+// touch records that a person typed into the session just now.
+func (e *ptyEntry) touch() { e.typedAt.Store(time.Now().UnixNano()) }
+
+// lastTyped is when a person last typed into the session (zero = never).
+func (e *ptyEntry) lastTyped() time.Time {
+	if n := e.typedAt.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
+
+// touchWriter records every write as a person's typing (the raw stream).
+type touchWriter struct {
+	e *ptyEntry
+	w io.Writer
+}
+
+func (t touchWriter) Write(p []byte) (int, error) {
+	t.e.touch()
+	return t.w.Write(p)
 }
