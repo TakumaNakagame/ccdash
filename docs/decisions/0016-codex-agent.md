@@ -1,7 +1,7 @@
 # 0016 — Codex のセッションも動かす（agent の層）
 
 - Date: 2026-12-19
-- Status: Proposed（kameneko の OK 待ち。実装はまだ無い）
+- Status: Accepted（2026-12-19、kameneko。実装は下の「進め方」の順）
 
 ## 背景
 
