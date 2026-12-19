@@ -33,6 +33,17 @@ test("a tool call is headed by its description and opens to the command", async 
   await expect(call).toContainText("ls -la /srv/e2e");
 });
 
+test("a conversation whose first read fails is read again", async ({ page, request }) => {
+  const { sid } = await start(request, "flaky read\n@say here all along");
+  await idle(request, sid);
+  let failed = 0;
+  await page.route(/\/transcript\?mode=tail/, (route) => failed++ ? route.continue() : route.abort());
+  await page.goto(chatURL(sid));
+  // Nothing new happens in the session: only the retry can bring it.
+  await expect(page.locator(".chat-wrap").getByText("here all along", { exact: true })).toBeVisible();
+  expect(failed).toBeGreaterThan(1);
+});
+
 test("the status line shows what claude's statusLine reported", async ({ page, request }) => {
   const { sid } = await start(request, "status line\n@statusline {\"cost\":{\"total_cost_usd\":1.25},\"rate_limits\":{\"five_hour\":{\"used_percentage\":42}}}\n@say status sent");
   // The collector keeps the latest status per session ({data, at}; nothing

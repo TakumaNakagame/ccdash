@@ -6502,7 +6502,6 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
       const stat = await d.get(`/api/sessions/${encodeURIComponent(sid)}/transcript?mode=stat`).catch(() => null);
       const sig = stat ? `${stat.mtime}/${stat.size}` : "";
       if (sig && sig !== lastStat) {
-        lastStat = sig;
         const stick = atBottom() || !items.length;
         const t = await d.get(tailURL(TAIL));
         const fresh = decodeEntries(t.data);
@@ -6514,6 +6513,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
           hasOlder = stat.size > TAIL;
         }
         items = parseTranscript(entries);
+        lastStat = sig; // only once read: a failed read is tried again
         await loadSenders(true);
         const users = items.filter((x) => x.kind === "user").map((x) => x.text);
         // Drop a placeholder once its text shows up in any user turn (it may
