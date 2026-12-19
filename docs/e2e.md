@@ -5,6 +5,7 @@
 - the **real `ccdash` binary** as the collector (`ccdash server`), with the hooks
   `ccdash install-hooks` writes (`hook.sh` for the fire-and-forget events, the
   blocking HTTP hook for PermissionRequest);
+- **`fakecodex`** (`internal/e2e/fakecodex`) installed as `codex`: records, hooks, dialogs and MCP in Codex 0.179.0's shape (steps `@say`, `@perm <command>`, `@mcp`, `@dialog`). In its dialogs Enter accepts, as in Codex.
 - **`fakeclaude`** (`internal/e2e/fakeclaude`) installed as `claude` on `PATH`, so the
   collector's PTY spawns (`$SHELL -i -c claude …`) start it. It writes
   `~/.claude/sessions/<pid>.json` and the transcript, runs the hooks from
