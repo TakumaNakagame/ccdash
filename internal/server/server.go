@@ -473,6 +473,7 @@ func (s *Server) refreshDiscovery(ctx context.Context) error {
 		accs = []accounts.Account{{Name: "default", Dir: ""}}
 	}
 	now := time.Now()
+	s.refreshCodex(ctx, now)
 
 	for _, acc := range accs {
 		projectsBase := ""
@@ -702,15 +703,17 @@ func (s *Server) ensureSessionAt(r *http.Request, p *hookPayload, status model.S
 	if p.SessionID == "" {
 		return nil
 	}
+	agent := hookAgent(r)
 	pid, _ := strconv.Atoi(headerVal(r, "X-Ccdash-Wrapper-Pid"))
 	if pid >= ptyTagBase {
 		// A claude we spawned in a PTY: key that PTY by its session ID
 		// right away so the TUI can mirror it without waiting for
 		// discovery to learn the PID.
-		s.aliasPTYByTag(pid, p.SessionID)
+		s.aliasPTYByTag(pid, p.SessionID, agent)
 	}
 	sess := &model.Session{
 		SessionID:      p.SessionID,
+		Agent:          agent,
 		Cwd:            p.Cwd,
 		Repo:           headerVal(r, "X-Ccdash-Git-Repo"),
 		Branch:         headerVal(r, "X-Ccdash-Git-Branch"),
@@ -950,11 +953,12 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 			status = model.ApprovalDenied
 		}
 		_ = s.db.UpdateApprovalStatus(r.Context(), id, status, d.Reason)
-		decision := map[string]any{
-			"behavior": d.Behavior,
-			"message":  d.Reason,
+		decision := map[string]any{"behavior": d.Behavior}
+		if hookAgent(r) == "" || d.Behavior == "deny" {
+			decision["message"] = d.Reason
 		}
-		if d.Keep && d.Behavior == "allow" {
+		// Codex refuses a reply that carries updatedPermissions.
+		if d.Keep && d.Behavior == "allow" && hookAgent(r) == "" {
 			decision["updatedPermissions"] = []map[string]any{{
 				"rule":  ruleFor(p.ToolName, p.ToolInput),
 				"scope": "session",
@@ -1504,7 +1508,7 @@ func (s *Server) handleAPITranscript(w http.ResponseWriter, r *http.Request) {
 		}
 		writeOK(w, transcriptEnvelope{Mtime: fi.ModTime().UTC().Format(time.RFC3339Nano), Size: fi.Size()})
 	case "full":
-		data, err := os.ReadFile(sess.TranscriptPath)
+		data, err := transcript.ReadAll(sess.TranscriptPath)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return

@@ -74,6 +74,8 @@ type ptyEntry struct {
 	emuMu sync.Mutex
 	emu   *vt.Emulator
 	tag   int // hook tag handed to the child; see ptyTagBase
+	// agent is model.Session.Agent of what runs here; set before Start.
+	agent string
 	// project / origin / projectDone: the project the spawn joins and who
 	// started it (applyPTYProjects); guarded by Server.ptyMu.
 	project     string

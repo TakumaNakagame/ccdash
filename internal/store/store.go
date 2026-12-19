@@ -61,6 +61,9 @@ type StartRequest struct {
 	// session, nothing for a resume.
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
+	// Agent is "" for Claude Code or model.AgentCodex. A resume ignores it:
+	// the session's row says what it is.
+	Agent string `json:"agent,omitempty"`
 	// Orchestrated marks a start by ccdash mcp's start_session — the only
 	// caller that sets it. The collector then takes an empty Cwd from the
 	// project's directory, appends the operator's notes (the common brief
@@ -95,6 +98,8 @@ type Started struct {
 type StartInfo struct {
 	Dir   string `json:"dir"`
 	Setup bool   `json:"setup"`
+	// Agents the collector can start; none named = claude only.
+	Agents []string `json:"agents,omitempty"`
 }
 
 // orchestratedTimeout bounds a start that may run the operator's setup

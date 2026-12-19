@@ -216,6 +216,7 @@ func (d *DB) migrate() error {
 		`ALTER TABLE projects ADD COLUMN orchestrator_effort TEXT`,
 		`ALTER TABLE sessions ADD COLUMN file_view TEXT`,
 		`ALTER TABLE senders ADD COLUMN children_seen_at INTEGER`,
+		`ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := d.sql.Exec(alter); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("migrate alter: %w", err)
@@ -355,10 +356,10 @@ func (d *DB) upsertSession(ctx context.Context, s *model.Session, mode lastSeenM
 		                     wrapper_pid, proc_pid, pane,
 		                     tmux_pane, tmux_session, transcript_path, model, title,
 		                     first_seen, last_seen, status, account, num,
-		                     last_activity, seen_at, entrypoint, archived, auto_archived)
+		                     last_activity, seen_at, entrypoint, archived, auto_archived, agent)
 		VALUES (?, ?, ?, ?, ?,  ?, ?, ?,  ?, ?, ?, ?, ?,  ?, ?, ?, ?,
 		        (SELECT COALESCE(MAX(num), 0) + 1 FROM sessions),
-		        NULLIF(?, 0), ?, NULLIF(?, ''), ?, ?)
+		        NULLIF(?, 0), ?, NULLIF(?, ''), ?, ?, ?)
 		ON CONFLICT(session_id) DO UPDATE SET
 			cwd = COALESCE(NULLIF(excluded.cwd,''), sessions.cwd),
 			repo = COALESCE(NULLIF(excluded.repo,''), sessions.repo),
@@ -377,6 +378,7 @@ func (d *DB) upsertSession(ctx context.Context, s *model.Session, mode lastSeenM
 			account = COALESCE(NULLIF(excluded.account,''), sessions.account),
 			last_activity = MAX(COALESCE(excluded.last_activity,0), COALESCE(sessions.last_activity,0)),
 			entrypoint = COALESCE(NULLIF(excluded.entrypoint,''), sessions.entrypoint),
+			agent = COALESCE(NULLIF(excluded.agent,''), sessions.agent),
 			-- Headless (claude -p): filed as auto-archived when first seen to
 			-- be headless — at insert, or here for a row a hook made before
 			-- the entrypoint was known (an older hook.sh). Recent rows only,
@@ -402,7 +404,7 @@ func (d *DB) upsertSession(ctx context.Context, s *model.Session, mode lastSeenM
 		s.WrapperPID, s.ProcPID, s.Pane,
 		s.TmuxPane, s.TmuxSession, s.TranscriptPath, s.Model, s.Title,
 		s.FirstSeen.Unix(), s.LastSeen.Unix(), string(s.Status), s.Account,
-		unixOrZero(s.LastActivity), now.Unix(), s.Entrypoint, hide, hide,
+		unixOrZero(s.LastActivity), now.Unix(), s.Entrypoint, hide, hide, s.Agent,
 		int(mode),
 		hide, recent, hide, recent,
 	)
@@ -534,7 +536,7 @@ func (d *DB) ListSessions(ctx context.Context, archived bool) ([]model.Session, 
 		       COALESCE(s.color,''), COALESCE(s.last_activity,0), COALESCE(s.seen_at,0), COALESCE(s.later_at,0), COALESCE(s.grid_at,0),
 		       COALESCE(s.wait,''), COALESCE(s.wait_note,''), COALESCE(s.wait_at,0), COALESCE(s.origin,''),
 		       COALESCE(s.parent,''), COALESCE(s.parent_host,''), COALESCE(s.children_seen_at,0),
-		       COALESCE(s.role,''), COALESCE(s.file_view,'')
+		       COALESCE(s.role,''), COALESCE(s.file_view,''), s.agent
 		FROM sessions s LEFT JOIN projects p ON p.name = s.project
 		WHERE COALESCE(s.archived,0) = ?
 		ORDER BY COALESCE(s.favorite,0) DESC,
@@ -562,7 +564,7 @@ func (d *DB) ListSessions(ctx context.Context, archived bool) ([]model.Session, 
 			&s.Num, &s.GenTitle, &genAt, &s.TitleStatus,
 			&s.Attention, &s.AttentionReason, &attAt, &s.ColorOverride, &actAt, &seenAt, &laterAt, &gridAt,
 			&s.Wait, &s.WaitNote, &waitAt, &s.Origin,
-			&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView); err != nil {
+			&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView, &s.Agent); err != nil {
 			return nil, err
 		}
 		finishAttention(&s, attAt)
@@ -664,7 +666,7 @@ func (d *DB) GetSession(ctx context.Context, sessionID string) (model.Session, b
 		       COALESCE(s.color,''), COALESCE(s.last_activity,0), COALESCE(s.seen_at,0), COALESCE(s.later_at,0), COALESCE(s.grid_at,0),
 		       COALESCE(s.wait,''), COALESCE(s.wait_note,''), COALESCE(s.wait_at,0), COALESCE(s.origin,''),
 		       COALESCE(s.parent,''), COALESCE(s.parent_host,''), COALESCE(s.children_seen_at,0),
-		       COALESCE(s.role,''), COALESCE(s.file_view,'')
+		       COALESCE(s.role,''), COALESCE(s.file_view,''), s.agent
 		FROM sessions s LEFT JOIN projects p ON p.name = s.project
 		WHERE s.session_id = ?
 	`, sessionID)
@@ -683,7 +685,7 @@ func (d *DB) GetSession(ctx context.Context, sessionID string) (model.Session, b
 		&s.Num, &s.GenTitle, &genAt, &s.TitleStatus,
 		&s.Attention, &s.AttentionReason, &attAt, &s.ColorOverride, &actAt, &seenAt, &laterAt, &gridAt,
 		&s.Wait, &s.WaitNote, &waitAt, &s.Origin,
-		&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView)
+		&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView, &s.Agent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Session{}, false, nil
 	}

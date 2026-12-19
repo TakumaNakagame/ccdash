@@ -1,6 +1,8 @@
 package server
 
 import (
+	"github.com/TakumaNakagame/ccdash/internal/model"
+
 	"net/http"
 	"strings"
 )
@@ -99,7 +101,10 @@ func (s *Server) handleAPIStartInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeOK(w, map[string]any{
-		"dir":   dir,
-		"setup": strings.TrimSpace(s.startDefaults().SessionSetupCommand) != "",
+		"dir": dir,
+		// Which agents POST /pty/start takes here; an older collector
+		// names none and would start claude whatever was asked.
+		"agents": []string{"claude", model.AgentCodex},
+		"setup":  strings.TrimSpace(s.startDefaults().SessionSetupCommand) != "",
 	})
 }

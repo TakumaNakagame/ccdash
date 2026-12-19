@@ -960,12 +960,15 @@ func approvalsCmd(rf *remoteFlags) *cobra.Command {
 }
 
 func installHooksCmd() *cobra.Command {
-	var dryRun bool
+	var dryRun, forCodex bool
 	var settingsPath string
 	c := &cobra.Command{
 		Use:   "install-hooks",
 		Short: "Add ccdash HTTP hooks to ~/.claude/settings.json",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if forCodex {
+				return installCodexHooks(settingsPath, dryRun)
+			}
 			in, err := hookcfg.DefaultInstall()
 			if err != nil {
 				return err
@@ -995,15 +998,49 @@ func installHooksCmd() *cobra.Command {
 	}
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "print merged settings.json to stdout instead of writing")
 	c.Flags().StringVar(&settingsPath, "settings", "", "override settings.json path (default: ~/.claude/settings.json)")
+	c.Flags().BoolVar(&forCodex, "codex", false, "install into Codex's hooks.json instead ($CODEX_HOME or ~/.codex)")
 	return c
+}
+
+func installCodexHooks(path string, dryRun bool) error {
+	in, err := hookcfg.DefaultCodexInstall()
+	if err != nil {
+		return err
+	}
+	if path != "" {
+		in.Path = path
+	}
+	in.DryRun = dryRun
+	changed, err := in.ApplyCodex()
+	if err != nil || dryRun {
+		return err
+	}
+	if !changed {
+		fmt.Println("no changes")
+		return nil
+	}
+	fmt.Printf("hooks installed → %s\n", in.Path)
+	fmt.Println("Codex runs them only after you trust them: start `codex` once and answer \"Hooks need review\" (or use /hooks).")
+	return nil
 }
 
 func uninstallHooksCmd() *cobra.Command {
 	var settingsPath string
+	var forCodex bool
 	c := &cobra.Command{
 		Use:   "uninstall-hooks",
 		Short: "Remove ccdash HTTP hooks from ~/.claude/settings.json",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if forCodex {
+				in, err := hookcfg.DefaultCodexInstall()
+				if err != nil {
+					return err
+				}
+				if settingsPath != "" {
+					in.Path = settingsPath
+				}
+				return in.RemoveCodex()
+			}
 			in, err := hookcfg.DefaultInstall()
 			if err != nil {
 				return err
@@ -1019,6 +1056,7 @@ func uninstallHooksCmd() *cobra.Command {
 		},
 	}
 	c.Flags().StringVar(&settingsPath, "settings", "", "override settings.json path")
+	c.Flags().BoolVar(&forCodex, "codex", false, "remove from Codex's hooks.json instead")
 	return c
 }
 

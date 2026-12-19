@@ -191,6 +191,9 @@ func (s *Server) restartBlockers(ctx context.Context) (busy []model.RestartBlock
 			// A question / menu / permission prompt on screen: the
 			// transcript doesn't keep it, so --resume would lose it.
 			why = screenReason(e)
+			if why == "" && promptUnsure(e) {
+				why = "入力待ちの画面か確かめられない"
+			}
 		}
 		if why != "" {
 			busy = append(busy, model.RestartBlocker{SessionID: sid, Num: x.Num, Title: x.DisplayTitle(), Why: why})

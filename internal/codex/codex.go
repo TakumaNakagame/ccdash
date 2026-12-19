@@ -1,0 +1,137 @@
+// Package codex is what ccdash knows about OpenAI's Codex CLI: where its
+// session records live, how to read them, and how to start it
+// (docs/decisions/0016-codex-agent.md). Codex calls its record format
+// unstable, so nothing outside this package may look inside a rollout:
+// Convert turns it into Claude Code's transcript shape, which every reader
+// (the portal, the Android app, the TUI, ccdash mcp) already understands.
+package codex
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// Agent is the model.Session.Agent value of a Codex session.
+const Agent = "codex"
+
+// Home is Codex's config directory: $CODEX_HOME, else ~/.codex.
+func Home() (string, error) {
+	if h := os.Getenv("CODEX_HOME"); h != "" {
+		return h, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".codex"), nil
+}
+
+var rolloutName = regexp.MustCompile(`^rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$`)
+
+// RolloutID is the session id in a rollout file's name, "" for any other
+// file (Claude Code names its transcripts <session id>.jsonl).
+func RolloutID(path string) string {
+	m := rolloutName.FindStringSubmatch(filepath.Base(path))
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// IsRollout reports whether path is a Codex session record.
+func IsRollout(path string) bool { return RolloutID(path) != "" }
+
+// Args is codex's command line for a new session (resumeID "") or a resumed
+// one. --no-daemon always: the shared app-server would run every session's
+// hooks and MCP servers with the environment of whichever session started
+// it, and ccdash tells its sessions apart by that environment.
+//
+// trust is a directory to mark trusted for this run ("" = none), so Codex
+// doesn't stop at its folder question; the caller decides it may.
+func Args(resumeID, model, effort, trust, prompt string) []string {
+	var args []string
+	if resumeID != "" {
+		args = append(args, "resume")
+	}
+	args = append(args, "--no-daemon")
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+effort)
+	}
+	if trust != "" {
+		key, _ := json.Marshal(trust) // a JSON string is a TOML one
+		args = append(args, "-c", "projects={"+string(key)+`={trust_level="trusted"}}`)
+	}
+	if resumeID != "" {
+		args = append(args, resumeID)
+	}
+	if prompt != "" {
+		args = append(args, prompt)
+	}
+	return args
+}
+
+// ComposerEmpty reports whether rows (a screen, styles stripped) show Codex
+// waiting for a prompt with nothing typed yet. It is the only state ccdash
+// may type into: Codex's dialogs confirm with Enter, so "no dialog that we
+// know of" is not good enough — anything unrecognised counts as not ready.
+func ComposerEmpty(rows []string) bool {
+	last := -1
+	for i, r := range rows {
+		if strings.TrimSpace(r) == composerHint {
+			last = i
+		}
+	}
+	if last < 1 || last+1 >= len(rows) || !isRule(rows[last-1]) || !isRule(rows[last+1]) {
+		return false
+	}
+	for _, r := range rows {
+		if strings.Contains(r, "esc to interrupt") { // mid-turn, or a question
+			return false
+		}
+	}
+	return true
+}
+
+const composerHint = "› Ask Codex to do anything"
+
+func isRule(s string) bool {
+	s = strings.TrimSpace(s)
+	return len(s) >= 10*len("─") && strings.Trim(s, "─") == ""
+}
+
+// Dialog is the question a Codex dialog on screen asks the operator, "" when
+// none of the known ones shows. Only for telling the operator what a session
+// waits on; whether ccdash may type is ComposerEmpty's call.
+func Dialog(rows []string) string {
+	for i := len(rows) - 1; i >= 0; i-- {
+		if !dialogFooter.MatchString(rows[i]) {
+			continue
+		}
+		// The question: the nearest line above that ends in "?", else the
+		// first line of the block is as good as any.
+		for j := i - 1; j >= 0 && j > i-25; j-- {
+			if t := strings.TrimSpace(rows[j]); strings.HasSuffix(t, "?") && !strings.HasPrefix(t, "›") {
+				return t
+			}
+		}
+		for j := i - 1; j >= 0 && j > i-25; j-- {
+			t := strings.TrimSpace(rows[j])
+			if strings.HasSuffix(t, "need review") {
+				return t
+			}
+			if q, _, ok := strings.Cut(t, "? "); ok && !strings.HasPrefix(t, "$") {
+				return q + "?"
+			}
+		}
+		return "Codex"
+	}
+	return ""
+}
+
+var dialogFooter = regexp.MustCompile(`(?i)^\s*(press )?(enter (to )?(confirm|continue)\b|tab to add notes \|).*\besc\b`)

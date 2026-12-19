@@ -1,0 +1,12 @@
+{"timestamp":"2026-12-19T07:12:13.324Z","ordinal":0,"type":"session_meta","payload":{"id":"01a28d24-9d59-7582-b7b6-c479a2ff4a6b","cwd":"/w/web","originator":"codex-tui","cli_version":"0.179.0","source":"cli","thread_source":"user"}}
+{"timestamp":"2026-12-19T07:12:13.326Z","ordinal":1,"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}
+{"timestamp":"2026-12-19T07:12:13.408Z","ordinal":2,"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>injected</environment_context>"}]}}
+{"timestamp":"2026-12-19T07:12:13.414Z","ordinal":5,"type":"turn_context","payload":{"turn_id":"t1","cwd":"/w/web","model":"gpt-6.3-astra"}}
+{"timestamp":"2026-12-19T07:12:13.445Z","ordinal":8,"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"カットを選んで","text_elements":[]}]}}}
+{"timestamp":"2026-12-19T07:12:14.000Z","ordinal":9,"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"Reasoning","id":"rs1","summary_text":[],"raw_content":[]}}}
+{"timestamp":"2026-12-19T07:12:14.100Z","ordinal":10,"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"CommandExecution","id":"exec-1","command":["/bin/bash","-lc","ls -la && false"],"cwd":"file:///w/web","status":"failed","aggregated_output":"total 0\n","exit_code":1}}}
+{"timestamp":"2026-12-19T07:12:14.200Z","ordinal":11,"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"McpToolCall","id":"c0","server":"ccdash","tool":"set_status","arguments":{"status":"report"},"status":"completed","result":{"content":[{"type":"text","text":"ok"}]}}}}
+{"timestamp":"2026-12-19T07:12:14.300Z","ordinal":12,"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"FutureTool","id":"f1","detail":"x"}}}
+{"timestamp":"2026-12-19T07:12:14.518Z","ordinal":14,"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"AgentMessage","id":"m3","content":[{"type":"Text","text":"選びました"}]}}}
+{"timestamp":"2026-12-19T07:12:14.519Z","ordinal":15,"type":"response_item","payload":{"type":"message","id":"m3","role":"assistant","content":[{"type":"output_text","text":"選びました"}]}}
+{"timestamp":"2026-12-19T07:12:14.530Z","ordinal":18,"type":"event_msg","payload":{"type":"task_complete","turn_id":"t1","last_agent_message":"選びました"}}

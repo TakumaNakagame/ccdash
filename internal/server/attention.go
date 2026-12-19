@@ -9,8 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
+	"github.com/TakumaNakagame/ccdash/internal/codex"
 	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/redact"
 	"github.com/TakumaNakagame/ccdash/internal/screenprompt"
@@ -176,9 +175,12 @@ func (s *Server) attentionLoop(ctx context.Context) {
 // screenReason is the needs-you reason for the dialog on e's screen, or ""
 // ("確認: <question>" / "質問: <question>").
 func screenReason(e *ptyEntry) string {
-	rows, _, _, _ := e.snapshot()
-	for i, r := range rows {
-		rows[i] = strings.TrimRight(ansi.Strip(r), " ")
+	rows := screenRows(e)
+	if e.agent == model.AgentCodex {
+		if q := codex.Dialog(rows); q != "" {
+			return "確認: " + truncate(q, 120)
+		}
+		return ""
 	}
 	kind, text := screenprompt.Kind(rows)
 	if kind == "" {

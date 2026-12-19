@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/TakumaNakagame/ccdash/internal/codex"
 )
 
 type Kind string
@@ -59,12 +61,27 @@ func MarkSenders(msgs []Message, byUUID map[string][2]string) {
 // Load reads the entire transcript file and returns parsed messages in
 // chronological order.
 func Load(path string) ([]Message, error) {
-	data, err := os.ReadFile(path)
+	data, err := ReadAll(path)
 	if err != nil {
 		return nil, err
 	}
 	return ParseBytes(data), nil
 }
+
+// ReadAll is the whole transcript in Claude Code's JSONL shape: the file as
+// it is, or a Codex rollout converted (internal/codex).
+func ReadAll(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil || !codex.IsRollout(path) {
+		return data, err
+	}
+	return codex.Convert(data), nil
+}
+
+// rolloutFactor: a Codex rollout holds each message about twice plus token
+// counts and instructions, so a tail of it reads this many times the budget
+// to end up with about as much conversation.
+const rolloutFactor = 4
 
 // LoadTail reads at most the trailing `budget` bytes from a transcript and
 // parses only the messages it can find there. This is the fast path for
@@ -89,9 +106,16 @@ func LoadTail(path string, budget int64) ([]Message, error) {
 // /api/sessions/{id}/transcript?mode=tail), so a remote TUI sees exactly the
 // same trimming behavior as the local one: the caller only needs to run the
 // returned bytes through ParseBytes.
+//
+// A Codex rollout comes back converted to the same shape, cut to budget;
+// mtime and size stay the file's own (clients compare them to see changes).
 func TailBytes(path string, budget int64) (data []byte, mtime time.Time, size int64, err error) {
 	if budget <= 0 {
 		budget = 256 * 1024
+	}
+	want, rollout := budget, codex.IsRollout(path)
+	if rollout {
+		budget *= rolloutFactor
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -118,6 +142,13 @@ func TailBytes(path string, budget int64) (data []byte, mtime time.Time, size in
 			raw = raw[i+1:]
 		} else {
 			raw = nil
+		}
+	}
+	if rollout {
+		raw = codex.Convert(raw)
+		if over := int64(len(raw)) - want; over > 0 {
+			raw = raw[over:]
+			raw = raw[bytes.IndexByte(raw, '\n')+1:]
 		}
 	}
 	return raw, fi.ModTime(), fi.Size(), nil

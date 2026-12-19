@@ -21,7 +21,7 @@ func TestNeedsResyncOldScript(t *testing.T) {
 	}
 	script, _ := paths.HookScriptPath()
 	b, _ := os.ReadFile(script)
-	if !strings.Contains(string(b), "X-Ccdash-Entrypoint: ${CLAUDE_CODE_ENTRYPOINT:-}") {
+	if !strings.Contains(string(b), `entry="${CLAUDE_CODE_ENTRYPOINT:-}"`) || !strings.Contains(string(b), "X-Ccdash-Entrypoint: $entry") {
 		t.Fatal("hook.sh does not forward CLAUDE_CODE_ENTRYPOINT")
 	}
 	old := strings.Replace(string(b), hookScriptRev+"\n", "", 1)

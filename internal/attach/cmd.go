@@ -10,13 +10,18 @@ import (
 // interactive shell ($SHELL -i -c). This ensures shell functions defined in
 // .zshrc/.bashrc — such as wrappers or credential helpers — are available when
 // claude starts. Falls back to direct exec.Command("claude") when $SHELL is unset.
-func ViaShell(args ...string) *exec.Cmd {
+func ViaShell(args ...string) *exec.Cmd { return viaShell("claude", args) }
+
+// CodexViaShell is ViaShell for OpenAI's Codex CLI.
+func CodexViaShell(args ...string) *exec.Cmd { return viaShell("codex", args) }
+
+func viaShell(name string, args []string) *exec.Cmd {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
-		return exec.Command("claude", args...)
+		return exec.Command(name, args...)
 	}
 	parts := make([]string, 0, len(args)+1)
-	parts = append(parts, "claude")
+	parts = append(parts, name)
 	for _, a := range args {
 		parts = append(parts, shellQuote(a))
 	}

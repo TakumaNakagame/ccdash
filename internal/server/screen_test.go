@@ -265,8 +265,8 @@ func TestPTYTagAliasesSession(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	s.aliasPTYByTag(started.Tag+1, "other") // unknown tag: no-op
-	s.aliasPTYByTag(started.Tag, "sess-1")
+	s.aliasPTYByTag(started.Tag+1, "other", "") // unknown tag: no-op
+	s.aliasPTYByTag(started.Tag, "sess-1", "")
 	s.ptyMu.Lock()
 	got, other := s.ptyMap["sess-1"], s.ptyMap["other"]
 	s.ptyMu.Unlock()

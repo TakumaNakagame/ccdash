@@ -119,6 +119,9 @@ type ptyStartReq struct {
 	// passes nothing (modelArgs).
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
+	// Agent is the coding agent to start: "" / "claude", or "codex"
+	// (codex.go). A resume ignores it: the session's row decides.
+	Agent string `json:"agent"`
 	// Orchestrated marks a start by ccdash mcp's start_session (setup.go):
 	// cwd may come from the project's directory, the operator's notes are
 	// appended to the prompt (unless Plain) and the session_setup_command
@@ -227,6 +230,9 @@ func (s *Server) handlePTYStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"ptyKey": key, "tag": tag}
+	if req.Agent != "" {
+		out["agent"] = req.Agent
+	}
 	if orchestrated {
 		// "orchestrated" tells the caller this collector knows the notes
 		// (an older one answers without it and appended nothing); notes
@@ -272,8 +278,13 @@ func (s *Server) spawnPTY(req ptyStartReq) (string, int, int, error) {
 	cfg := s.startDefaults()
 	rs := s.roleFor(req)
 	var margs []string
-	var err error
-	if rs.role != "" {
+	agent, err := s.agentFor(req)
+	if err != nil {
+		return "", 0, http.StatusBadRequest, err
+	}
+	if agent == model.AgentCodex {
+		margs, err = codexStartArgs(req, cfg)
+	} else if rs.role != "" {
 		margs, err = roleArgs(req, cfg, rs)
 	} else {
 		margs, err = modelArgs(req, cfg)
@@ -308,10 +319,17 @@ func (s *Server) spawnPTY(req ptyStartReq) (string, int, int, error) {
 	if req.Prompt != "" {
 		args = append(args, req.Prompt)
 	}
-	c := newPTYCommand(args...)
+	var c *exec.Cmd
+	if agent == model.AgentCodex {
+		c = newCodexCommand(margs...)
+	} else {
+		c = newPTYCommand(args...)
+	}
 	if req.Cwd != "" {
 		c.Dir = req.Cwd
-		s.pretrust(req.Cwd)
+		if agent == "" {
+			s.pretrust(req.Cwd)
+		}
 	}
 	s.ptyMu.Lock()
 	s.ptyTagSeq++
@@ -328,6 +346,7 @@ func (s *Server) spawnPTY(req ptyStartReq) (string, int, int, error) {
 	// must exist before Start so the sink is wired for the first bytes.
 	entry := newPTYEntry(sess, "", req.Cols, req.Rows)
 	entry.tag = tag
+	entry.agent = agent
 	entry.project = strings.TrimSpace(req.Project)
 	entry.origin = req.Origin
 	entry.parent, entry.parentHost = req.Parent, req.ParentHost
@@ -607,8 +626,10 @@ func (s *Server) handlePTYRegister(w http.ResponseWriter, r *http.Request, id st
 const ptyTagBase = 1 << 30
 
 // aliasPTYByTag registers sessionID as a key for the PTY spawned with tag.
-// No-op when the tag is unknown (e.g. the PTY already exited).
-func (s *Server) aliasPTYByTag(tag int, sessionID string) {
+// No-op when the tag is unknown (e.g. the PTY already exited), or when the
+// PTY runs another agent: a codex started by hand inside a hosted claude
+// inherits that claude's tag.
+func (s *Server) aliasPTYByTag(tag int, sessionID, agent string) {
 	if sessionID == "" {
 		return
 	}
@@ -618,7 +639,7 @@ func (s *Server) aliasPTYByTag(tag int, sessionID string) {
 		return
 	}
 	for _, e := range s.ptyMap {
-		if e.tag == tag {
+		if e.tag == tag && e.agent == agent {
 			s.ptyMap[sessionID] = e
 			return
 		}
@@ -637,7 +658,7 @@ func (s *Server) aliasPTYsByParent(ctx context.Context, procs map[string]procmap
 	s.ptyMu.Lock()
 	pending := map[int]*ptyEntry{} // shell pid → entry, only if no alias yet
 	for k, e := range s.ptyMap {
-		if strings.HasPrefix(k, "pid-") && !e.exited.Load() {
+		if strings.HasPrefix(k, "pid-") && e.agent == "" && !e.exited.Load() {
 			pending[e.sess.PID()] = e
 		}
 	}

@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -228,6 +229,9 @@ func required(props map[string]any, req ...string) map[string]any {
 	return m
 }
 
+// agentCodex: model.AgentCodex (start_session has a parameter named model).
+const agentCodex = "codex"
+
 var writeTools = []map[string]any{
 	{
 		"name": "start_session",
@@ -243,6 +247,7 @@ var writeTools = []map[string]any{
 			"plain":           map[string]any{"type": "boolean", "description": "send the prompt exactly as given: don't append the operator's common / project notes (default false)"},
 			"permission_mode": map[string]any{"type": "string", "enum": []string{"manual", "acceptEdits", "auto", "plan"}, "description": "claude --permission-mode; default = claude's own"},
 			"model":           map[string]any{"type": "string", "description": "claude --model: an alias (fable, opus, sonnet, haiku) or a full model id. Omit to use the operator's ccdash setting 'Default model' (and, with that empty, whatever claude picks). Pick a cheaper model for simple work when the operator asked for that"},
+			"agent":           map[string]any{"type": "string", "enum": []string{"claude", agentCodex}, "description": "which coding agent runs it: claude (default) or codex (OpenAI's Codex CLI; the host must have it installed and signed in). With codex, model is an OpenAI model id, permission_mode doesn't apply, and the session is reached with tell_session, not SendMessage. What it is sent goes to OpenAI"},
 			"effort":          map[string]any{"type": "string", "enum": settings.Efforts, "description": "claude --effort; omit to use the operator's ccdash setting 'Default effort' (or claude's own)"},
 		}),
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false},
@@ -565,6 +570,7 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 		ChildrenOnly    bool     `json:"children_only"`
 		Model           string   `json:"model"`
 		Effort          string   `json:"effort"`
+		Agent           string   `json:"agent"`
 		Plain           bool     `json:"plain"`
 		Direct          bool     `json:"direct"`
 		Text            string   `json:"text"`
@@ -593,7 +599,7 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 	case "open_file":
 		v, err = s.openFile(ctx, store.FileViewRequest{Path: args.Path, Line: args.Line, Heading: args.Heading, Target: args.Target})
 	case "start_session":
-		v, err = s.startSession(ctx, args.Host, args.Cwd, args.Project, args.Prompt, args.PermissionMode, args.Model, args.Effort, args.Plain, args.Direct)
+		v, err = s.startSession(ctx, args.Host, args.Cwd, args.Project, args.Prompt, args.PermissionMode, args.Model, args.Effort, args.Agent, args.Plain, args.Direct)
 	case "stop_session":
 		v, err = s.stopSession(ctx, args.Session, args.Host, args.Force)
 	case "resume_session":
@@ -668,6 +674,7 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 // sessionRow is the compact view of a session the tools return.
 type sessionRow struct {
 	Ref        string   `json:"ref,omitempty"`
+	Agent      string   `json:"agent,omitempty"`       // "codex"; empty = Claude Code
 	Host       string   `json:"host,omitempty"`        // the hub device name of its collector (multi-host)
 	HostLetter string   `json:"host_letter,omitempty"` // the hub's letter for that host (its sessions are <letter>N)
 	Title      string   `json:"title"`
@@ -707,7 +714,7 @@ func (s *Server) row(l located) sessionRow {
 		Ref: l.x.Ref(), Host: l.h.name, Title: x.DisplayTitle(), Project: x.Project, Group: groupOf(x),
 		Status: string(x.Status), Attention: x.Attention, Reason: x.AttentionReason, Pending: x.PendingCount,
 		Cwd: x.Cwd, Branch: x.Branch, Pinned: x.Favorite, New: x.Unseen, Later: x.Later, Grid: x.Grid, Wait: x.Wait, WaitNote: x.WaitNote, Archived: x.Archived, SessionID: x.SessionID,
-		Parent: x.Parent, Role: x.Role,
+		Parent: x.Parent, Role: x.Role, Agent: x.Agent,
 	}
 	if r.Ref != "" {
 		r.Ref = l.ref()
@@ -1411,13 +1418,19 @@ func (s *Server) archiveFinished(ctx context.Context, refs []string, hostArg, pr
 	return out, nil
 }
 
-func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt, mode, model, effort string, plain, direct bool) (any, error) {
+func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt, mode, model, effort, agent string, plain, direct bool) (any, error) {
 	model, effort = strings.TrimSpace(model), strings.TrimSpace(effort)
 	if !settings.ValidModel(model) {
 		return nil, fmt.Errorf("model must be an alias (fable, opus, sonnet, haiku) or a model id, got %q", model)
 	}
 	if !settings.ValidEffort(effort) {
 		return nil, fmt.Errorf("effort must be one of %s, got %q", strings.Join(settings.Efforts, ", "), effort)
+	}
+	if agent == "claude" {
+		agent = ""
+	}
+	if agent != "" && agent != agentCodex {
+		return nil, fmt.Errorf("agent must be claude or codex, got %q", agent)
 	}
 	cwd, project = strings.TrimSpace(cwd), strings.TrimSpace(project)
 	if cwd != "" {
@@ -1445,6 +1458,13 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 			return routed, nil
 		}
 	}
+	if agent != "" {
+		// An older collector ignores the field and would start claude.
+		info, err := h.st.StartInfo(ctx, project)
+		if err != nil || !slices.Contains(info.Agents, agent) {
+			return nil, fmt.Errorf("the ccdash collector on %s can't start %s (an older version?)", hostLabel(h), agent)
+		}
+	}
 	if cwd == "" {
 		// The collector fills the directory in (the project's, or what the
 		// operator's setup command names). Ask first: one that can't — an
@@ -1467,7 +1487,7 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 	}
 	started, err := h.st.StartSession(ctx, store.StartRequest{
 		Cwd: cwd, Prompt: prompt, Project: project, PermissionMode: mode, Parent: parent, ParentHost: parentHost,
-		Model: model, Effort: effort, Orchestrated: true, Plain: plain,
+		Model: model, Effort: effort, Agent: agent, Orchestrated: true, Plain: plain,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start session on %s (is its ccdash collector running?): %w", hostLabel(h), err)
