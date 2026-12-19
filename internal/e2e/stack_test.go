@@ -50,6 +50,7 @@ func TestMain(m *testing.M) {
 	for _, b := range []struct{ out, pkg string }{
 		{"ccdash", "./cmd/ccdash"},
 		{"claude", "./internal/e2e/fakeclaude"},
+		{"codex", "./internal/e2e/fakecodex"},
 	} {
 		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, b.out), b.pkg)
 		cmd.Dir = root
@@ -399,6 +400,12 @@ func (s *stack) transcriptText(id string) string {
 	_ = json.Unmarshal(b, &env)
 	raw, _ := base64.StdEncoding.DecodeString(env.Data)
 	return string(raw)
+}
+
+// argLog is every command line the fakes got.
+func (s *stack) argLog() string {
+	b, _ := os.ReadFile(s.argsLog)
+	return string(b)
 }
 
 func (s *stack) input(key string, body map[string]any) {

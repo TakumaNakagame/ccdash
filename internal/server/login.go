@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/TakumaNakagame/ccdash/internal/attach"
+	"github.com/TakumaNakagame/ccdash/internal/codex"
 	"github.com/TakumaNakagame/ccdash/internal/discovery"
 	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/redact"
@@ -310,8 +311,12 @@ func (s *Server) loginState(ctx context.Context) model.LoginState {
 	defer s.login.mu.Unlock()
 	out.ExpiresAt, out.CheckedAt, out.CheckErr = s.login.expiresAt, s.login.checkedAt, s.login.checkErr
 	now := time.Now()
+	// A machine set up for Codex where Claude Code never had a login: there
+	// is nothing to renew.
+	ever, _ := s.db.GetSetting(ctx, keyLoginExpires)
+	codexOnly := ever == "" && !s.login.loggedIn && codex.Present()
 	out.Expired = len(out.Sessions) > 0 ||
-		(s.login.checked && (!s.login.loggedIn || (!s.login.expiresAt.IsZero() && now.After(s.login.expiresAt))))
+		(s.login.checked && !codexOnly && (!s.login.loggedIn || (!s.login.expiresAt.IsZero() && now.After(s.login.expiresAt))))
 	out.Soon = !out.Expired && !s.login.expiresAt.IsZero() && s.login.expiresAt.Sub(now) < model.LoginSoon
 	if f := s.login.flow; f != nil {
 		info := f.info

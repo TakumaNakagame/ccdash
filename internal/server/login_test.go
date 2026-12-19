@@ -168,3 +168,28 @@ func TestParseAuthStatus(t *testing.T) {
 		t.Fatalf("st = %+v, %v", st, err)
 	}
 }
+
+// TestLoginCodexOnly: a machine with Codex where Claude Code never had a
+// login doesn't nag about one; once there was a login, its loss shows.
+func TestLoginCodexOnly(t *testing.T) {
+	s, d, _ := newTestServer(t)
+	ctx := context.Background()
+	t.Setenv("CODEX_HOME", t.TempDir())
+	s.login.checked = true
+	if s.loginState(ctx).Expired {
+		t.Error("Codex only: reported as expired")
+	}
+	if err := d.SetSetting(ctx, keyLoginExpires, "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.loginState(ctx).Expired {
+		t.Error("a lost login must show")
+	}
+	t.Setenv("CODEX_HOME", "/nonexistent")
+	if err := d.SetSetting(ctx, keyLoginExpires, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !s.loginState(ctx).Expired {
+		t.Error("no Codex here: a missing login must show")
+	}
+}
