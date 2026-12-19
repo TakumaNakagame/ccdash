@@ -133,9 +133,11 @@ func TestFlowStartSessionChild(t *testing.T) {
 		}
 		return false
 	})
-	if child.Project != "e2e-kids" {
-		t.Errorf("child project = %q", child.Project)
-	}
+	// The collector writes the parent, then the project (applyPTYProjects).
+	eventually(t, 10*time.Second, "the child in its project", func() bool {
+		r, _ := s.sessionByID(child.SessionID)
+		return r.Project == "e2e-kids"
+	})
 	eventually(t, 20*time.Second, "child's turn done", func() bool {
 		return strings.Contains(s.transcriptText(child.SessionID), "child done")
 	})
