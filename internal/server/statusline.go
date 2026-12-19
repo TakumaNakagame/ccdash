@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/TakumaNakagame/ccdash/internal/codex"
+	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/redact"
 )
 
@@ -60,6 +62,14 @@ func (s *Server) handleAPIStatusLine(w http.ResponseWriter, r *http.Request) {
 	snap, ok := s.statusLines[r.PathValue("id")]
 	s.statusMu.Unlock()
 	if !ok {
+		// Codex runs no status command; its record says the same things.
+		x, found, err := s.db.GetSession(r.Context(), r.PathValue("id"))
+		if err == nil && found && x.Agent == model.AgentCodex {
+			if st, ok := codex.StatusOf(x.TranscriptPath); ok {
+				writeOK(w, map[string]any{"data": st.StatusLine(), "at": time.Now()})
+				return
+			}
+		}
 		http.NotFound(w, r)
 		return
 	}

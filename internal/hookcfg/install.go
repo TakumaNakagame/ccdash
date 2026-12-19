@@ -345,7 +345,8 @@ func shellQuote(s string) string {
 //	rev 2: forwards CLAUDE_CODE_ENTRYPOINT (tells `claude -p` runs apart)
 //	rev 3: forwards CCDASH_IGNORE (automated runs ccdash never lists)
 //	rev 4: CCDASH_HOOK_AGENT (Codex), whose permission request waits for the reply
-const hookScriptRev = "# rev 4"
+//	rev 5: refuses Codex's own tools that write into other threads
+const hookScriptRev = "# rev 5"
 
 // hookScriptTemplate is the POSIX-sh forwarder. %s placeholders are, in order,
 // the collector base URL and the absolute token file path. It reads the hook
@@ -381,6 +382,20 @@ agent="${CCDASH_HOOK_AGENT:-}"
 entry="${CLAUDE_CODE_ENTRYPOINT:-}"
 # Codex started from a claude's shell inherits that claude's entrypoint.
 [ -z "$agent" ] || entry=""
+
+# Codex's own tools can write into other Codex conversations without ccdash:
+# no sender line, no record, and nothing that says it isn't an approval.
+# (The quotes in a command's text arrive escaped, so only the real field
+# matches.)
+if [ -n "$agent" ] && [ "$endpoint" = /hooks/pre-tool ]; then
+  case "$payload" in
+    *'"tool_name":"mcp__codex_tui__send_message_to_thread"'* | \
+    *'"tool_name":"mcp__codex_tui__create_thread"'* | \
+    *'"tool_name":"mcp__codex_tui__fork_thread"'*)
+      printf '%%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"ccdash: sessions talk through ccdash only. Put results in your final reply; to reach the session that started you, use the ccdash tool tell_session."}}'
+      ;;
+  esac
+fi
 
 # Codex has no HTTP hooks: its permission request waits here for the
 # operator's decision. No answer (ccdash is down, nobody decided) prints

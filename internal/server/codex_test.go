@@ -64,7 +64,28 @@ func TestCodexStart(t *testing.T) {
 			t.Errorf("%s = %d %s", body, r.status, r.body)
 		}
 	}
-	if len(*cx) != 2 {
+	// The defaults are Codex's own pair; ultra is a level only it has.
+	for _, kv := range [][2]string{{"default_model", "opus"}, {"default_codex_model", "gpt-6.2-sol"}, {"default_codex_effort", "ultra"}} {
+		if err := s.db.SetSetting(context.Background(), kv[0], kv[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for body, want := range map[string][]string{
+		`{"agent":"codex"}`: {"--no-daemon", "--model", "gpt-6.2-sol", "-c", "model_reasoning_effort=ultra"},
+		`{"agent":"codex","model":"gpt-6-luna","effort":"low"}`:   {"--no-daemon", "--model", "gpt-6-luna", "-c", "model_reasoning_effort=low"},
+		`{"sessionId":"cx-2","resumeId":"cx-2","agent":"claude"}`: {"resume", "--no-daemon", "cx-2"},
+	} {
+		if strings.Contains(body, "cx-2") {
+			codexRow(t, s, "cx-2")
+		}
+		if r := do(t, s, "POST", "/pty/start", tok, []byte(body)); r.status != 200 || !reflect.DeepEqual((*cx)[len(*cx)-1], want) {
+			t.Errorf("%s = %d %s, ran %q", body, r.status, r.body, (*cx)[len(*cx)-1])
+		}
+	}
+	if r := do(t, s, "POST", "/pty/start", tok, []byte(`{"effort":"ultra"}`)); r.status != 400 {
+		t.Errorf("claude has no ultra: %d", r.status)
+	}
+	if len(*cx) != 5 {
 		t.Errorf("a refused start ran codex: %q", *cx)
 	}
 }

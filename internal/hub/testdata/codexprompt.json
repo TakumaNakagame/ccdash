@@ -1,0 +1,124 @@
+[
+ {
+  "name": "approval: a wrapped option counts once",
+  "rows": [
+   "› cut it",
+   "    ▸ Running ffmpeg -i a b",
+   "",
+   "  Would you like to run the following command?",
+   "",
+   "  Environment: local",
+   "  Reason: test",
+   "  $ ffmpeg -i a b",
+   "",
+   "› 1. Yes, proceed (y)",
+   "  2. Yes, and don't ask again for commands that start with `ffmpeg -i",
+   "     a b` (p)",
+   "  3. No, and tell Codex what to do differently (esc)",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ],
+  "want": {
+   "kind": "approve",
+   "labels": [
+    "1. Yes, proceed (y)",
+    "2. Yes, and don't ask again for commands that start with `ffmpeg -i",
+    "3. No, and tell Codex what to do differently (esc)"
+   ],
+   "keys": [
+    "\r",
+    "\u001b[B\r",
+    "\u001b[B\u001b[B\r"
+   ],
+   "has": "$ ffmpeg -i a b"
+  }
+ },
+ {
+  "name": "question with the cursor on the second option",
+  "rows": [
+   "› ASKME",
+   "",
+   "  Question 1/1 (1 unanswered)",
+   "  Which color?",
+   "",
+   "    1. Red                r",
+   "  › 2. Blue               b",
+   "    3. None of the above  Optionally, add details in notes (tab)",
+   "",
+   "  tab to add notes | enter to submit answer | esc to interrupt"
+  ],
+  "want": {
+   "kind": "question",
+   "labels": [
+    "1. Red — r",
+    "2. Blue — b",
+    "3. None of the above — Optionally, add details in notes (tab)"
+   ],
+   "keys": [
+    "\u001b[A\r",
+    "\r",
+    "\u001b[B\r"
+   ],
+   "has": "Which color?"
+  }
+ },
+ {
+  "name": "hooks trust",
+  "rows": [
+   "  Hooks need review",
+   "  7 hooks are new or changed.",
+   "  Hooks can run outside the sandbox after you trust them.",
+   "",
+   "› 1. Review hooks",
+   "  2. Trust all and continue",
+   "  3. Continue without trusting (hooks won't run)",
+   "",
+   "  enter confirm · esc skip"
+  ],
+  "want": {
+   "kind": "other",
+   "labels": [
+    "1. Review hooks",
+    "2. Trust all and continue",
+    "3. Continue without trusting (hooks won't run)"
+   ],
+   "keys": [
+    "\r",
+    "\u001b[B\r",
+    "\u001b[B\u001b[B\r"
+   ],
+   "has": "Hooks need review"
+  }
+ },
+ {
+  "name": "the prompt box: past prompts that look like options are no menu",
+  "rows": [
+   "› 1. do this first",
+   "• done",
+   "",
+   "› Ask Codex to do anything",
+   "",
+   "  ← for agents · ? for shortcuts"
+  ],
+  "want": null
+ },
+ {
+  "name": "a numbered draft in the prompt box",
+  "rows": [
+   "• done",
+   "",
+   "› 1. then this",
+   "",
+   "  ? for shortcuts"
+  ],
+  "want": null
+ },
+ {
+  "name": "a numbered prompt while it starts",
+  "rows": [
+   "› fix these",
+   "• Working (0s • esc to interrupt)"
+  ],
+  "want": null
+ }
+]

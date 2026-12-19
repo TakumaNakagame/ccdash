@@ -102,10 +102,15 @@ func (s *Server) handleAPIStartInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	agents := []string{"claude"}
+	var models []codex.Model
 	if codex.Present() {
 		agents = append(agents, model.AgentCodex)
+		models = codex.Models()
 	}
 	writeOK(w, map[string]any{
+		// What its Codex offers (its own list for the signed-in account);
+		// none until Codex has run here once.
+		"codex_models": models,
 		"dir": dir,
 		// Which agents POST /pty/start takes here; an older collector
 		// names none and would start claude whatever was asked.

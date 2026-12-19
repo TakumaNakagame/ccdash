@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TakumaNakagame/ccdash/internal/codex"
 	"github.com/TakumaNakagame/ccdash/internal/hubcfg"
 	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/settings"
@@ -251,8 +252,8 @@ var writeTools = []map[string]any{
 			"plain":           map[string]any{"type": "boolean", "description": "send the prompt exactly as given: don't append the operator's common / project notes (default false)"},
 			"permission_mode": map[string]any{"type": "string", "enum": []string{"manual", "acceptEdits", "auto", "plan"}, "description": "claude --permission-mode; default = claude's own"},
 			"model":           map[string]any{"type": "string", "description": "claude --model: an alias (fable, opus, sonnet, haiku) or a full model id. Omit to use the operator's ccdash setting 'Default model' (and, with that empty, whatever claude picks). Pick a cheaper model for simple work when the operator asked for that"},
-			"agent":           map[string]any{"type": "string", "enum": []string{"claude", agentCodex}, "description": "which coding agent runs it: claude (default) or codex (OpenAI's Codex CLI; the host must have it installed and signed in). With codex, model is an OpenAI model id, permission_mode doesn't apply, and the session is reached with tell_session, not SendMessage. What it is sent goes to OpenAI"},
-			"effort":          map[string]any{"type": "string", "enum": settings.Efforts, "description": "claude --effort; omit to use the operator's ccdash setting 'Default effort' (or claude's own)"},
+			"agent":           map[string]any{"type": "string", "enum": []string{"claude", agentCodex}, "description": "which coding agent runs it: claude (default) or codex (OpenAI's Codex CLI; the host must have it installed and signed in). With codex, model is an OpenAI model id (omit it for the host's default), permission_mode doesn't apply, and the session is reached with tell_session, not SendMessage. What it is sent goes to OpenAI"},
+			"effort":          map[string]any{"type": "string", "enum": codex.Efforts, "description": "claude --effort (ultra: codex only); omit to use the operator's ccdash setting 'Default effort' (or claude's own)"},
 		}),
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false},
 	},
@@ -1438,11 +1439,15 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 	if !settings.ValidModel(model) {
 		return nil, fmt.Errorf("model must be an alias (fable, opus, sonnet, haiku) or a model id, got %q", model)
 	}
-	if !settings.ValidEffort(effort) {
-		return nil, fmt.Errorf("effort must be one of %s, got %q", strings.Join(settings.Efforts, ", "), effort)
-	}
 	if agent == "claude" {
 		agent = ""
+	}
+	efforts := settings.Efforts
+	if agent == agentCodex {
+		efforts = codex.Efforts
+	}
+	if effort != "" && !slices.Contains(efforts, effort) {
+		return nil, fmt.Errorf("effort must be one of %s, got %q", strings.Join(efforts, ", "), effort)
 	}
 	if agent != "" && agent != agentCodex {
 		return nil, fmt.Errorf("agent must be claude or codex, got %q", agent)
@@ -1536,7 +1541,7 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 	if project != "" {
 		out["project"] = project
 	}
-	s.reportModel(ctx, h, out, model, effort)
+	s.reportModel(ctx, h, out, agent, model, effort)
 	if stoppedOrch != nil {
 		out["project_orchestrator"] = stoppedOrch
 		out["project_orchestrator_note"] = "the project's own orchestrator is stopped, so the session was started directly; a tell_session to it wakes it, if the operator wants requests to go through it"
@@ -1549,13 +1554,17 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 // default_model / default_effort settings (the collector applies them),
 // else a note that claude picked. Another host's settings can't be read
 // from here, so its default is only named as such.
-func (s *Server) reportModel(ctx context.Context, h host, out map[string]any, model, effort string) {
+func (s *Server) reportModel(ctx context.Context, h host, out map[string]any, agent, model, effort string) {
 	var cfg settings.Settings
 	known := false
 	if h.self {
 		if c, err := settings.Load(ctx, s.st); err == nil {
 			cfg, known = c, true
 		}
+	}
+	who := "claude"
+	if agent != "" {
+		who = agent
 	}
 	put := func(key, asked, def, label string) {
 		switch {
@@ -1565,10 +1574,15 @@ func (s *Server) reportModel(ctx context.Context, h host, out map[string]any, mo
 			out[key] = def
 			out[key+"_from"] = "ccdash setting '" + label + "'"
 		case known:
-			out[key+"_from"] = "claude's own default (ccdash setting '" + label + "' is empty)"
+			out[key+"_from"] = who + "'s own default (ccdash setting '" + label + "' is empty)"
 		default:
-			out[key+"_from"] = "that host's ccdash setting '" + label + "', or claude's own default"
+			out[key+"_from"] = "that host's ccdash setting '" + label + "', or " + who + "'s own default"
 		}
+	}
+	if agent == agentCodex {
+		put("model", model, cfg.DefaultCodexModel, "Default model (Codex)")
+		put("effort", effort, cfg.DefaultCodexEffort, "Default effort (Codex)")
+		return
 	}
 	put("model", model, cfg.DefaultModel, "Default model")
 	put("effort", effort, cfg.DefaultEffort, "Default effort")

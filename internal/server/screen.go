@@ -673,6 +673,9 @@ type ptyInfo struct {
 	// session can find its spawns before they have a row.
 	Parent string `json:"parent,omitempty"`
 	Tag    int    `json:"tag,omitempty"` // store.PTY.Tag
+	// Agent is model.Session.Agent: a spawn with no row yet is read and
+	// answered by it too.
+	Agent string `json:"agent,omitempty"`
 }
 
 // handlePTYList reports every registered ptyKey (aliases included) so the
@@ -682,7 +685,7 @@ func (s *Server) handlePTYList(w http.ResponseWriter, _ *http.Request) {
 	out := make([]ptyInfo, 0, len(s.ptyMap))
 	for k, e := range s.ptyMap {
 		cols, rows := e.size()
-		out = append(out, ptyInfo{Key: k, Alive: e.sess.Alive(), PID: e.sess.PID(), Cols: cols, Rows: rows, Cwd: e.cwd, Prompt: e.prompt, Parent: e.parent, Tag: e.tag})
+		out = append(out, ptyInfo{Key: k, Alive: e.sess.Alive(), PID: e.sess.PID(), Cols: cols, Rows: rows, Cwd: e.cwd, Prompt: e.prompt, Parent: e.parent, Tag: e.tag, Agent: e.agent})
 	}
 	s.ptyMu.Unlock()
 	w.Header().Set("Content-Type", "application/json")

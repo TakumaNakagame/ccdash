@@ -84,6 +84,33 @@ func (in *Install) ApplyCodex() (bool, error) {
 	return true, writeSettings(in.Path, cfg)
 }
 
+// CodexStale reports whether Codex's hooks at path are ccdash's but hook.sh
+// isn't the current one: a machine with only Codex has nothing else that
+// would bring it up to date after an update.
+func CodexStale(path string) bool {
+	cfg, err := readSettings(path)
+	if err != nil {
+		return false
+	}
+	hooks, _ := cfg["hooks"].(map[string]any)
+	ours := false
+	for _, v := range hooks {
+		arr, _ := v.([]any)
+		for _, item := range arr {
+			ours = ours || isManagedEntry(item)
+		}
+	}
+	if !ours {
+		return false
+	}
+	script, err := paths.HookScriptPath()
+	if err != nil {
+		return false
+	}
+	b, err := os.ReadFile(script)
+	return err != nil || !scriptCurrent(b)
+}
+
 // RemoveCodex takes ccdash's hooks out of Codex's hooks.json. hook.sh stays:
 // Claude Code's hooks may use it.
 func (in *Install) RemoveCodex() error {

@@ -97,9 +97,23 @@ Codex のセッションでは、統括の役割・ログインし直し・接�
 - e2e は `fakecodex`（C1〜C3）。C2 は、空の入力欄の判定を外すと落ちることも確かめた
 - Claude Code に一度もログインしたことが無く、Codex の設定がある機械では、「ログインが切れている」と出さない
 
+## Claude と同じ操作に近づける（2026-12-19、kameneko「Claudeに近い形で使いたい」）
+
+| 操作 | Codex での実現 |
+|---|---|
+| モデルの切り替え | チャットのモデル名から開くメニュー。`/model <id> --reasoning=<段階>` を打つ（そのセッションだけが変わることを実物で確かめた）。作業中は打たない |
+| モデルの一覧 | Codex 自身の一覧（`models_cache.json`）を `GET /api/start-info` の `codex_models` で配る。effort の段階はモデルごと |
+| 既定のモデル | 設定 `default_codex_model` / `default_codex_effort`（新しいセッションだけ） |
+| ステータス行 | 記録の `token_count`・`turn_context` から、Claude Code の statusLine と同じ形の JSON を作る。費用は出さない（ChatGPT のプランにはセッションごとの費用が無い） |
+| 質問・確認の画面 | `codexPrompt` が画面から読み、カードにする。答えは矢印と Enter（数字キーは画面によって決定にならない） |
+| `/` の一覧 | `CODEX_SLASH`。会話を消す・ログアウトするものは載せない |
+
+- effort の `persistent` は選ばせない。何時間も続けて動き、見ていない間に利用枠を使うため
+- `codex_tui` の、ほかの会話へ書き込む道具（`send_message_to_thread`・`create_thread`・`fork_thread`）は、`hook.sh` が PreToolUse で拒否する。`hooks.json` の中身は変わらないので、信頼のやり直しは要らない
+- Codex しか無い機械でも、ccdash を更新すると次の起動で `hook.sh` が新しくなる（`hookcfg.CodexStale`）
+
 ## まだ確かめていないこと
 
 - 本物のモデルが `set_status` の決まりを守るか
 - `apply_patch` の承認、複数の質問（`request_user_input`）の画面
 - `requirements.toml` での hook の配布（公式の記載だけ）
-- `codex_tui` の道具の止め方。`mcp_servers.codex_tui.enabled=false` は設定エラーになる。止められるまでは、Codex 同士の直接のやりとりは防げない
