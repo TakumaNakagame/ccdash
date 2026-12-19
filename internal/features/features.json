@@ -322,21 +322,23 @@
    "title": "Codex sessions: start, resume, conversation, approvals, messages",
    "routes": [],
    "platforms": {
-    "web": "no",
-    "android": "no",
+    "web": "yes",
+    "android": "yes",
     "tui": "no",
     "mcp": "yes"
    },
    "notes": {
-    "web": "Codex sessions show and open like any other, but nothing marks them and the new-session dialog can't start one",
-    "android": "as in the portal",
-    "tui": "as in the portal: n starts claude"
+    "tui": "a Codex session shows and opens like any other, but nothing marks it and n starts claude"
    },
    "marks": {
+    "web": "START_CODEX_MODELS",
+    "android": "START_CODEX_MODELS",
     "mcp": "agentCodex"
    },
    "e2e_todo": [
     "core",
+    "web",
+    "android",
     "mcp"
    ]
   },

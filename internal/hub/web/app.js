@@ -2155,6 +2155,12 @@ function roleChip(s) {
   return ROLE_LABEL[s?.role] ? h("span", { class: "chip role", title: roleTitle(s) }, ROLE_LABEL[s.role]) : null;
 }
 
+// agentChip says a session runs something other than Claude Code (Session.agent).
+const isCodex = (s) => s?.agent === "codex";
+function agentChip(s) {
+  return isCodex(s) ? h("span", { class: "chip role", title: T("OpenAI の Codex が動かすセッション") }, "Codex") : null;
+}
+
 // roleSettings reads what a host does to an orchestrator: the tools it
 // takes away and the model / effort it starts with. old = the host's
 // ccdash predates roles (its /hub/settings has no orchestrator_deny).
@@ -2258,6 +2264,8 @@ function sessionRow(id, s, live, info, showGroup, sel = null, brief = null, host
     chips.push(h("span", { class: "chip proj", style: `--proj:${c};--ink:${inkOn(c)}`, title: T("プロジェクト") }, s.project));
   }
   if (hostName) chips.push(h("span", { class: "chip host", title: T("このセッションが動くホスト") }, hostName));
+  const ac = agentChip(s);
+  if (ac) chips.push(ac);
   const rc = roleChip(s);
   if (rc) chips.push(rc);
   const fresh = freshChip(s);
@@ -2338,7 +2346,7 @@ function renderApprovals(el, id, aps, sessions, hostName = "") {
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
   // Polled: redraw only when the list changes, so a scrolled tool input or
   // a selection in it stays put.
-  const sig = JSON.stringify((aps || []).map((a) => [a.id, byId.has(a.session_id) ? sessionTitle(byId.get(a.session_id)) : ""]));
+  const sig = JSON.stringify((aps || []).map((a) => [a.id, byId.has(a.session_id) ? sessionTitle(byId.get(a.session_id)) : "", isCodex(byId.get(a.session_id))]));
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   if (!aps?.length) { el.replaceChildren(); return; }
@@ -2363,7 +2371,8 @@ function renderApprovals(el, id, aps, sessions, hostName = "") {
       input ? h("pre", { class: "mono" + (cmd ? " rest" : "") }, input) : null,
       h("div", { class: "row" },
         h("button", { class: "btn primary", onclick: () => decide("allow") }, T("許可")),
-        h("button", { class: "btn", onclick: () => decide("allow", true) }, T("常に許可")),
+        // Codex takes no lasting rule with its answer.
+        isCodex(s) ? null : h("button", { class: "btn", onclick: () => decide("allow", true) }, T("常に許可")),
         h("button", { class: "btn danger", onclick: () => decide("deny") }, T("拒否"))));
   }));
 }
@@ -2383,6 +2392,8 @@ async function releaseDialogHold(d, sid, tool) {
 // besides 既定: claude's model aliases (a full id goes in the host's
 // default_model setting) and the levels claude --effort takes.
 const START_MODELS = ["fable", "opus", "sonnet", "haiku"];
+// START_CODEX_MODELS: the same for a Codex session (codex --model).
+const START_CODEX_MODELS = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"];
 const START_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 // newSession picks a directory and starts claude there — optionally with a
@@ -2426,8 +2437,14 @@ function newSession(id, preset = {}) {
     // The last pick is deliberately not remembered — a model picked once
     // must not stick to every later session.
     const modelDef = h("option", { value: "" }, T("モデル: 既定"));
-    const model = h("select", { class: "mode", "aria-label": T("モデル") }, modelDef,
-      ...START_MODELS.map((m) => h("option", { value: m }, T("モデル: {0}", m))));
+    const model = h("select", { class: "mode", "aria-label": T("モデル") });
+    const modelOptions = (list) => model.replaceChildren(modelDef, ...list.map((m) => h("option", { value: m }, T("モデル: {0}", m))));
+    modelOptions(START_MODELS);
+    // The agent: offered only where the host says it can start Codex. Claude's
+    // permission modes, roles and default model don't apply to it.
+    const agent = h("select", { class: "mode", "aria-label": T("エージェント"), hidden: true },
+      h("option", { value: "" }, "Claude Code"), h("option", { value: "codex" }, "Codex"));
+    const agentNote = h("p", { class: "muted small", hidden: true }, T("Codex に渡した内容は OpenAI に送られます。できる操作の範囲は、ホストの Codex の設定に従います。"));
     const effortDef = h("option", { value: "" }, T("effort: 既定"));
     const effort = h("select", { class: "mode", "aria-label": "effort" }, effortDef,
       ...START_EFFORTS.map((x) => h("option", { value: x }, T("effort: {0}", x))));
@@ -2439,10 +2456,34 @@ function newSession(id, preset = {}) {
       h("option", { value: ROLE_ORCH }, T("役割: 統括")),
       preset.project ? h("option", { value: ROLE_PROJECT_ORCH }, T("役割: プロジェクトの統括")) : null);
     const roleNote = h("p", { class: "muted small", hidden: true });
+    const paintAgents = async () => {
+      const host = id;
+      const info = await dev(host).get("/api/start-info").catch(() => null);
+      if (host !== id) return;
+      agent.hidden = !info?.agents?.includes("codex");
+      if (agent.hidden && agent.value) { agent.value = ""; paintAgent(); }
+    };
+    const paintAgent = () => {
+      const cx = agent.value === "codex";
+      model.value = "";
+      modelOptions(cx ? START_CODEX_MODELS : START_MODELS);
+      mode.hidden = role.hidden = cx;
+      if (cx) mode.value = role.value = "";
+      agentNote.hidden = !cx;
+      startBtn.textContent = cx ? T("ここで Codex を起動") : T("ここで claude を起動");
+      paintDefaults();
+    };
     const paintDefaults = async () => {
+      if (agent.value) { // the host's defaults name Claude's models
+        roleNote.hidden = true;
+        model.disabled = effort.disabled = false;
+        modelDef.textContent = T("モデル: 既定");
+        effortDef.textContent = T("effort: 既定");
+        return;
+      }
       const host = id;
       const rows = await dev(host).get("/hub/settings").catch(() => null);
-      if (host !== id) return; // the host changed meanwhile
+      if (host !== id || agent.value) return; // the host or the agent changed meanwhile
       const val = (k) => { const v = rows?.find?.((r) => r.key === k)?.value; return typeof v === "string" && v !== "default" ? v : ""; };
       // A collector from before roles ignores the field: don't offer it.
       const noRoles = !Array.isArray(rows) || !rows.some((r) => r.key === "orchestrator_deny");
@@ -2475,6 +2516,7 @@ function newSession(id, preset = {}) {
     };
     paintDefaults();
     role.addEventListener("change", paintDefaults);
+    agent.addEventListener("change", paintAgent);
     const skillBox = h("div", { class: "dirlist skills", hidden: true });
     let skillList = null;
     const loadSkills = async () => {
@@ -2482,7 +2524,7 @@ function newSession(id, preset = {}) {
     };
     const showSkills = async () => {
       const v = prompt.value;
-      if (!v.startsWith("/") || /\s/.test(v)) { skillBox.hidden = true; return; }
+      if (agent.value || !v.startsWith("/") || /\s/.test(v)) { skillBox.hidden = true; return; }
       if (!skillList) await loadSkills();
       const q = v.slice(1).toLowerCase();
       const hits = skillList.filter((k) => k.name.toLowerCase().includes(q) || (k.description || "").toLowerCase().includes(q)).slice(0, 40);
@@ -2518,6 +2560,7 @@ function newSession(id, preset = {}) {
       skillList = null;
       info = await deviceInfo(id).catch(() => null);
       paintAttach();
+      paintAgents();
       paintDefaults();
       path.value = id === presetHost && preset.cwd ? preset.cwd : info?.newSessionDir || "";
       load(path.value);
@@ -2535,6 +2578,7 @@ function newSession(id, preset = {}) {
         if (model.value) req.model = model.value;
         if (effort.value) req.effort = effort.value;
         if (role.value) req.role = role.value;
+        if (agent.value) req.agent = agent.value;
         const r = await dev(id).post("/pty/start", req);
         try { localStorage.setItem("ccdash.newSessionHost", id); } catch {}
         close();
@@ -2547,11 +2591,12 @@ function newSession(id, preset = {}) {
       projectNote,
       h("div", { class: "row" }, path, h("button", { type: "button", class: "btn", onclick: () => load(path.value) }, T("移動"))),
       dirs,
-      h("div", { class: "col" }, prompt, skillBox, h("div", { class: "row start-opts" }, mode, model, effort, role), roleNote),
+      h("div", { class: "col" }, prompt, skillBox, h("div", { class: "row start-opts" }, agent, mode, model, effort, role), agentNote, roleNote),
       h("div", { class: "actions" },
         h("button", { class: "btn", value: "cancel" }, T("キャンセル")),
         startBtn));
     paintAttach();
+    paintAgents();
     load(path.value);
     if (preset.prompt) showSkills();
   });
@@ -5385,7 +5430,7 @@ function sweepNodes(cache) {
 function kidRow(s, kids, multi) {
   const why = s.attention === "needs_you" && s.attention_reason ? tr(s.attention_reason)
     : waitDeclared(s) && s.wait_note ? s.wait_note : "";
-  const chips = [roleChip(s), multi ? h("span", { class: "chip host" }, s._devName) : null];
+  const chips = [agentChip(s), roleChip(s), multi ? h("span", { class: "chip host" }, s._devName) : null];
   if (s.project) {
     const c = projectColorOf(s.project, s.project_color);
     chips.push(h("span", { class: "chip proj", style: `--proj:${c};--ink:${inkOn(c)}` }, s.project));
@@ -5936,7 +5981,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     slashBox.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
   };
   const showSlash = async () => {
-    const tok = slashToken();
+    const tok = isCodex(session) ? null : slashToken(); // the list is Claude Code's
     if (!tok || tok.start === slashShut) { slashTok = null; slashHits = []; slashBox.hidden = true; return; }
     slashShut = -1;
     if (!slashList) {
@@ -6044,7 +6089,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     if (sig === statusSig) return;
     statusSig = sig;
     statusLine.hidden = !fresh && !lastUsage;
-    const onModel = hosted ? openModelMenu : null;
+    const onModel = hosted && !isCodex(session) ? openModelMenu : null;
     statusLine.replaceChildren(...(fresh ? liveStatusParts(fresh, onModel) : lastUsage ? statusParts(lastUsage, onModel) : []));
   };
   root = h("div", { class: decisionOnly ? "chat-wrap decision" : compact ? "tile chat-wrap compact" : "chat-wrap" }, bar, decisionOnly ? reasonEl : null, agentBar, agentList, scroller,
@@ -6396,7 +6441,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     const wc = waitChip(session);
     if (wc) { waitEl.className = wc.className; waitEl.title = wc.title; waitEl.textContent = wc.textContent; }
     waitEl.hidden = !wc;
-    const rc = roleChip(session);
+    const rc = roleChip(session) || agentChip(session); // a Codex session has no role
     if (rc) { roleEl.className = rc.className; roleEl.title = rc.title; roleEl.textContent = rc.textContent; }
     // Only where the bar has room for it: on a phone (or a narrow pane) the
     // title and the buttons already fill the bar, and the badge would push
