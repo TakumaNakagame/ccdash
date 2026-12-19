@@ -440,6 +440,9 @@ func (s *Server) typeBlocked(x model.Session, e *ptyEntry, now time.Time) string
 		}
 		delete(s.msgHold, sid)
 	}
+	if promptUnsure(e) {
+		return codexNotReady + "; the message is delivered when it is"
+	}
 	if last, ok := s.msgLast[sid]; ok && now.Sub(last) < messageGap {
 		return "an earlier message was delivered a moment ago; this one follows when the session is idle again"
 	}

@@ -287,6 +287,9 @@ func (s *Server) inputBlocked(x model.Session, e *ptyEntry, now time.Time) (code
 	if now.Sub(e.started) < messageBoot {
 		return extStarting, "claude is still starting"
 	}
+	if promptUnsure(e) {
+		return extDialog, codexNotReady + "; answer it in ccdash"
+	}
 	if last, ok := s.msgLast[x.SessionID]; ok && now.Sub(last) < messageGap {
 		return extBusy, "something was typed into the session a moment ago"
 	}

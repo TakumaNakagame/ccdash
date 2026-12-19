@@ -344,7 +344,8 @@ func shellQuote(s string) string {
 //
 //	rev 2: forwards CLAUDE_CODE_ENTRYPOINT (tells `claude -p` runs apart)
 //	rev 3: forwards CCDASH_IGNORE (automated runs ccdash never lists)
-const hookScriptRev = "# rev 3"
+//	rev 4: CCDASH_HOOK_AGENT (Codex), whose permission request waits for the reply
+const hookScriptRev = "# rev 4"
 
 // hookScriptTemplate is the POSIX-sh forwarder. %s placeholders are, in order,
 // the collector base URL and the absolute token file path. It reads the hook
@@ -376,6 +377,26 @@ tok="$(cat "%[2]s" 2>/dev/null || true)"
 tok="$(printf '%%s' "$tok" | tr -d '[:space:]')"
 [ -n "$tok" ] || exit 0
 
+agent="${CCDASH_HOOK_AGENT:-}"
+entry="${CLAUDE_CODE_ENTRYPOINT:-}"
+# Codex started from a claude's shell inherits that claude's entrypoint.
+[ -z "$agent" ] || entry=""
+
+# Codex has no HTTP hooks: its permission request waits here for the
+# operator's decision. No answer (ccdash is down, nobody decided) prints
+# nothing, and Codex asks in its own dialog.
+if [ -n "$agent" ] && [ "$endpoint" = /hooks/permission-request ]; then
+  printf '%%s' "$payload" | curl -sS --fail --connect-timeout 2 --max-time 28 -X POST "%[1]s${endpoint}" \
+    -H "X-Ccdash-Token: $tok" \
+    -H "X-Ccdash-Managed: true" \
+    -H "Content-Type: application/json" \
+    -H "X-Ccdash-Wrapper-Pid: ${CCDASH_WRAPPER_PID:-}" \
+    -H "X-Ccdash-Ignore: ${CCDASH_IGNORE:-}" \
+    -H "X-Ccdash-Agent: $agent" \
+    --data-binary @- 2>/dev/null
+  exit 0
+fi
+
 (
   printf '%%s' "$payload" | curl -sS --max-time 2 -X POST "%[1]s${endpoint}" \
     -H "X-Ccdash-Token: $tok" \
@@ -387,7 +408,8 @@ tok="$(printf '%%s' "$tok" | tr -d '[:space:]')"
     -H "X-Ccdash-Git-Commit: ${CCDASH_GIT_COMMIT:-}" \
     -H "X-Ccdash-Tmux-Pane: ${CCDASH_TMUX_PANE:-}" \
     -H "X-Ccdash-Tmux-Session: ${CCDASH_TMUX_SESSION:-}" \
-    -H "X-Ccdash-Entrypoint: ${CLAUDE_CODE_ENTRYPOINT:-}" \
+    -H "X-Ccdash-Entrypoint: $entry" \
+    -H "X-Ccdash-Agent: $agent" \
     -H "X-Ccdash-Ignore: ${CCDASH_IGNORE:-}" \
     --data-binary @- \
 ) </dev/null >/dev/null 2>&1 &

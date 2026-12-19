@@ -65,6 +65,7 @@ func (s *Server) senderTools() []map[string]any {
 		in := maps.Clone(t["inputSchema"].(map[string]any))
 		props := maps.Clone(in["properties"].(map[string]any))
 		delete(props, "host")
+		delete(props, "agent") // the operator's own sessions choose Codex, not a front end
 		if n == "tell_session" {
 			props["session"] = map[string]any{"type": "string", "description": `a session you started — its ref ("A231"), "#N" / N, or its session id`}
 		}

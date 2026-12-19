@@ -17,6 +17,9 @@ const (
 	StatusStopped SessionStatus = "stopped" // Claude exited long ago
 )
 
+// AgentCodex is Session.Agent for a Codex CLI session.
+const AgentCodex = "codex"
+
 type Session struct {
 	SessionID string `json:"session_id"`
 	// HostLetter is the hub's letter for the machine this session runs on
@@ -34,6 +37,10 @@ type Session struct {
 	TmuxSession    string `json:"tmux_session,omitempty"`
 	TranscriptPath string `json:"transcript_path,omitempty"`
 	Model          string `json:"model,omitempty"`
+	// Agent is which coding agent runs the session: "" = Claude Code,
+	// AgentCodex = OpenAI's Codex CLI (docs/decisions/0016-codex-agent.md).
+	// Set when the row is made and never changed: a resume follows it.
+	Agent string `json:"agent,omitempty"`
 	// Entrypoint is how claude was last started: "cli" for an interactive
 	// session, "sdk-cli" etc. for `claude -p` (see Headless).
 	Entrypoint string `json:"entrypoint,omitempty"`

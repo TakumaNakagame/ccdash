@@ -83,9 +83,18 @@ Codex のセッションでは、統括の役割・ログインし直し・接�
 4. `start_session` の `agent`、`ccdash mcp --agent codex`、`tell_session`。**3 が済むまで、Codex への伝言は断る**
 5. `fakecodex` の e2e（起動 → 承認 → 返事 → 伝言 → 再開、承認が出ている間の伝言が打たれないこと）
 
+## 実装して分かったこと（2026-12-19、Codex 0.179.0）
+
+- hook・承認（allow / deny）・再開・目印の分かれ方は 0.171.0 と同じだった。本物の Codex と collector で、起動 → 承認カードで許可 → 返事の表示 → 再開まで通した（API は手元の偽物）
+- hook の確認画面では、数字キーが選択を動かすだけで、Enter で決まる。知らない画面に Enter を打たない決まり（5）は外せない
+- git リポジトリでは、フォルダを信頼するか聞かれる。`trusted_dirs` の中なら、起動の引数（`-c projects=…`）で信頼を渡す
+- サンドボックスと承認の方針は、起動の引数では渡さない。渡すと、その機械の Codex の設定（読ませない場所など）を上書きしてしまう
+- hook は `~/.codex/hooks.json` に入れる（`ccdash install-hooks --codex`）。信頼するのは人
+- モデルの API の形の記録（`response_item`）ではなく、表示用の記録（`item_completed`）だけを読む。差し込まれた指示が混ざらず、コマンドも実際に動いた形で出る
+
 ## まだ確かめていないこと
 
 - 本物のモデルが `set_status` の決まりを守るか
-- allow を返したときの動き（deny だけ確かめた）、`apply_patch` の承認、複数の質問（`request_user_input`）の画面
+- `apply_patch` の承認、複数の質問（`request_user_input`）の画面
 - `requirements.toml` での hook の配布（公式の記載だけ）
-- 0.171.0 より新しい版での違い
+- `codex_tui` の道具の止め方。`mcp_servers.codex_tui.enabled=false` は設定エラーになる。止められるまでは、Codex 同士の直接のやりとりは防げない
