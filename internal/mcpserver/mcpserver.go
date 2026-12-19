@@ -1477,7 +1477,7 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 		// An older collector ignores the field and would start claude.
 		info, err := h.st.StartInfo(ctx, project)
 		if err != nil || !slices.Contains(info.Agents, agent) {
-			return nil, fmt.Errorf("the ccdash collector on %s can't start %s (an older version?)", hostLabel(h), agent)
+			return nil, fmt.Errorf("the ccdash collector on %s can't start %s (it isn't set up there, or ccdash is an older version)", hostLabel(h), agent)
 		}
 	}
 	if cwd == "" {

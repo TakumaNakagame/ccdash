@@ -44,6 +44,17 @@ func RolloutID(path string) string {
 // IsRollout reports whether path is a Codex session record.
 func IsRollout(path string) bool { return RolloutID(path) != "" }
 
+// Present reports whether Codex has been set up here (its config directory
+// exists); ccdash offers to start it only then.
+func Present() bool {
+	h, err := Home()
+	if err != nil {
+		return false
+	}
+	fi, err := os.Stat(h)
+	return err == nil && fi.IsDir()
+}
+
 // Args is codex's command line for a new session (resumeID "") or a resumed
 // one. --no-daemon always: the shared app-server would run every session's
 // hooks and MCP servers with the environment of whichever session started
