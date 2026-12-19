@@ -359,6 +359,9 @@ type PTY struct {
 	Cwd    string `json:"cwd"`
 	Prompt string `json:"prompt"`
 	Parent string `json:"parent,omitempty"`
+	// Tag is what the child got as $CCDASH_WRAPPER_PID: how a Codex
+	// session's ccdash mcp finds out which session it serves.
+	Tag int `json:"tag,omitempty"`
 }
 
 type ptyRow = PTY
