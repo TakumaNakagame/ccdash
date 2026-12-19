@@ -73,8 +73,9 @@ var ccdashExe = func() string {
 // codexStartArgs is Codex's command line for req, or why ccdash won't start
 // it. What Codex may do (sandbox, approvals) stays with the machine's own
 // Codex config: a flag here would override limits the operator set there.
-// The default_model / default_effort settings name Claude's models, so they
-// don't apply.
+// A new session that names no model / effort takes the default_codex_*
+// settings (default_model / default_effort name Claude's); a resume keeps its
+// own.
 func codexStartArgs(req ptyStartReq, cfg settings.Settings) ([]string, error) {
 	switch {
 	case req.Role != "":
@@ -83,14 +84,23 @@ func codexStartArgs(req ptyStartReq, cfg settings.Settings) ([]string, error) {
 		return nil, fmt.Errorf("permissionMode %s is Claude Code's; Codex follows the machine's own Codex config", req.PermissionMode)
 	case req.Model != "" && !settings.ValidModel(req.Model):
 		return nil, fmt.Errorf("model must be a model id (letters, digits and . _ - : [ ], at most 64, starting with a letter or digit)")
-	case !settings.ValidEffort(req.Effort):
-		return nil, fmt.Errorf("effort must be one of %s", strings.Join(settings.Efforts, ", "))
+	case !codex.ValidEffort(req.Effort):
+		return nil, fmt.Errorf("effort must be one of %s", strings.Join(codex.Efforts, ", "))
+	}
+	modelID, effort := req.Model, req.Effort
+	if req.ResumeID == "" {
+		if modelID == "" {
+			modelID = cfg.DefaultCodexModel
+		}
+		if effort == "" {
+			effort = cfg.DefaultCodexEffort
+		}
 	}
 	trust := ""
 	if req.Cwd != "" && claudecfg.Under(req.Cwd, cfg.TrustedDirs) {
 		trust = req.Cwd // the operator's trusted_dirs, as pretrust does for claude
 	}
-	return codex.Args(req.ResumeID, req.Model, req.Effort, trust, ccdashExe(), req.Prompt), nil
+	return codex.Args(req.ResumeID, modelID, effort, trust, ccdashExe(), req.Prompt), nil
 }
 
 // hookAgent is the agent that fired a hook.

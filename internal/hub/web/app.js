@@ -2392,8 +2392,15 @@ async function releaseDialogHold(d, sid, tool) {
 // besides 既定: claude's model aliases (a full id goes in the host's
 // default_model setting) and the levels claude --effort takes.
 const START_MODELS = ["fable", "opus", "sonnet", "haiku"];
-// START_CODEX_MODELS: the same for a Codex session (codex --model).
+// START_CODEX_MODELS: for a host whose Codex hasn't listed its own models yet
+// (codexModels asks the host first).
 const START_CODEX_MODELS = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"];
+const CODEX_EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"];
+const codexFallback = () => START_CODEX_MODELS.map((id) => ({ id, name: id, efforts: CODEX_EFFORTS }));
+async function codexModels(host) {
+  const info = await dev(host).get("/api/start-info").catch(() => null);
+  return info?.codex_models?.length ? info.codex_models : codexFallback();
+}
 const START_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 // newSession picks a directory and starts claude there — optionally with a
@@ -2438,7 +2445,8 @@ function newSession(id, preset = {}) {
     // must not stick to every later session.
     const modelDef = h("option", { value: "" }, T("モデル: 既定"));
     const model = h("select", { class: "mode", "aria-label": T("モデル") });
-    const modelOptions = (list) => model.replaceChildren(modelDef, ...list.map((m) => h("option", { value: m }, T("モデル: {0}", m))));
+    let cxModels = codexFallback();
+    const modelOptions = (list) => model.replaceChildren(modelDef, ...list.map((m) => h("option", { value: m.id || m }, T("モデル: {0}", m.name || m))));
     modelOptions(START_MODELS);
     // The agent: offered only where the host says it can start Codex. Claude's
     // permission modes, roles and default model don't apply to it.
@@ -2460,13 +2468,23 @@ function newSession(id, preset = {}) {
       const host = id;
       const info = await dev(host).get("/api/start-info").catch(() => null);
       if (host !== id) return;
+      cxModels = info?.codex_models?.length ? info.codex_models : codexFallback();
+      if (agent.value) paintAgent();
       agent.hidden = !info?.agents?.includes("codex");
       if (agent.hidden && agent.value) { agent.value = ""; paintAgent(); }
+    };
+    // Codex's levels depend on the model; Claude Code's are the same for all.
+    const paintEfforts = () => {
+      const was = effort.value;
+      const list = agent.value ? cxModels.find((m) => m.id === model.value)?.efforts || CODEX_EFFORTS : START_EFFORTS;
+      effort.replaceChildren(effortDef, ...list.map((x) => h("option", { value: x }, T("effort: {0}", x))));
+      effort.value = list.includes(was) ? was : "";
     };
     const paintAgent = () => {
       const cx = agent.value === "codex";
       model.value = "";
-      modelOptions(cx ? START_CODEX_MODELS : START_MODELS);
+      modelOptions(cx ? cxModels : START_MODELS);
+      paintEfforts();
       mode.hidden = role.hidden = cx;
       if (cx) mode.value = role.value = "";
       agentNote.hidden = !cx;
@@ -2474,14 +2492,18 @@ function newSession(id, preset = {}) {
       paintDefaults();
     };
     const paintDefaults = async () => {
-      if (agent.value) { // the host's defaults name Claude's models
+      const host = id;
+      if (agent.value) { // its own pair of defaults; no roles
         roleNote.hidden = true;
         model.disabled = effort.disabled = false;
-        modelDef.textContent = T("モデル: 既定");
-        effortDef.textContent = T("effort: 既定");
+        const rows = await dev(host).get("/hub/settings").catch(() => null);
+        if (host !== id || !agent.value) return;
+        const val = (k) => { const v = rows?.find?.((r) => r.key === k)?.value; return typeof v === "string" && v !== "default" ? v : ""; };
+        const dm = val("default_codex_model"), de = val("default_codex_effort");
+        modelDef.textContent = dm ? T("モデル: 既定（{0}）", dm) : T("モデル: 既定");
+        effortDef.textContent = de ? T("effort: 既定（{0}）", de) : T("effort: 既定");
         return;
       }
-      const host = id;
       const rows = await dev(host).get("/hub/settings").catch(() => null);
       if (host !== id || agent.value) return; // the host or the agent changed meanwhile
       const val = (k) => { const v = rows?.find?.((r) => r.key === k)?.value; return typeof v === "string" && v !== "default" ? v : ""; };
@@ -2517,6 +2539,7 @@ function newSession(id, preset = {}) {
     paintDefaults();
     role.addEventListener("change", paintDefaults);
     agent.addEventListener("change", paintAgent);
+    model.addEventListener("change", paintEfforts);
     const skillBox = h("div", { class: "dirlist skills", hidden: true });
     let skillList = null;
     const loadSkills = async () => {
@@ -4115,7 +4138,48 @@ function screenAsk(rows) {
   return { kind: "ask", tabs, question: question.join(" "), options, multi, other, key: rows.slice(tabRow, footer).join("\n") };
 }
 
-function screenPrompt(rows) {
+// >>> codexprompt
+// codexPrompt reads a Codex dialog (an approval Codex shows itself, a
+// question, the folder / hooks trust) off the screen: the bottom-most "›" on
+// a numbered option. Codex's digits don't all confirm, so an option is
+// answered the way a person does it everywhere: arrows to it, then Enter.
+// Null while its prompt box is up — the "›" is then the box, or past prompts.
+// The Android app's codexPrompt (logic/CodexPrompt.kt) is the twin; both run
+// testdata/codexprompt.json.
+function codexPrompt(rows) {
+  const opt = /^\s*(›\s+)?(\d{1,2})\.\s+(\S.*?)\s*$/;
+  if (rows.some((r) => /\? for shortcuts/.test(r))) return null;
+  let sel = -1;
+  for (let i = rows.length - 1; i >= 0; i--) if (/^\s*›/.test(rows[i])) { sel = i; break; }
+  if (sel < 0 || !opt.test(rows[sel])) return null;
+  const numCol = rows[sel].search(/\d/);
+  const more = (l) => !opt.test(l) && l.trim() !== "" && l.search(/\S/) > numCol;
+  let start = sel, end = sel;
+  for (let i = sel - 1; i >= 0 && (opt.test(rows[i]) || more(rows[i])); i--) if (opt.test(rows[i])) start = i;
+  for (let i = sel + 1; i < rows.length && (opt.test(rows[i]) || more(rows[i])); i++) if (opt.test(rows[i])) end = i;
+  const found = [];
+  let cur = 0;
+  for (let i = start; i <= end; i++) {
+    const m = rows[i].match(opt);
+    if (!m) continue;
+    if (i === sel) cur = found.length;
+    found.push(`${m[2]}. ${m[3].replace(/\s{2,}/g, " — ")}`);
+  }
+  const options = found.map((label, i) => ({ label, keys: (i < cur ? "\x1b[A" : "\x1b[B").repeat(Math.abs(i - cur)) + "\r" }));
+  let top = start;
+  while (top > 0 && start - top < 14 && !/^\s*[›•]/.test(rows[top - 1])) top--;
+  let bottom = Math.min(rows.length - 1, end + 3);
+  const context = rows.slice(top, bottom + 1).join("\n").replace(/^\s*\n/, "").replace(/\s+$/, "");
+  const kind = /Would you like to/.test(context) ? "approve" : /^\s*Question \d+\/\d+/m.test(context) ? "question" : "other";
+  return { options, context, kind, key: context };
+}
+// <<< codexprompt
+
+function screenPrompt(rows, codex = false) {
+  if (codex) {
+    const pr = codexPrompt(rows);
+    return pr && { ...pr, title: pr.kind === "approve" ? T("許可の確認") : pr.kind === "question" ? T("質問") : T("ターミナルで選択が必要です") };
+  }
   const ask = screenAsk(rows);
   if (ask) return ask;
   const clean = (r) => r.replace(/^\s*[│|]/, " ").replace(/[│|]\s*$/, "");
@@ -5020,7 +5084,10 @@ const MODELS = [
   { arg: "opusplan", label: "Opus Plan", note: T("計画は Opus、実行は Sonnet") },
 ];
 // modelMenu: pick a model; pick(arg) types `/model <arg>` into the session.
-function modelMenu(current, pick) {
+// For Codex, codex is the host's own list (GET /api/start-info) and a pick is
+// "<id> --reasoning=<level>", which its /model takes the same way.
+function modelMenu(current, pick, codex = null) {
+  if (codex) return codexModelMenu(current, pick, codex);
   dialog((body, close) => {
     const cur = (current || "").toLowerCase();
     const other = h("input", { class: "grow mono", placeholder: T("モデル ID（例: claude-sonnet-5-5）"), autocomplete: "off" });
@@ -5033,6 +5100,21 @@ function modelMenu(current, pick) {
       }, h("b", {}, m.label), h("span", { class: "muted small mono" }, " /model " + m.arg), h("div", { class: "muted small" }, m.note)))),
       h("label", {}, T("ほかのモデル")),
       h("div", { class: "row" }, other, h("button", { type: "button", class: "btn", onclick: () => go(other.value) }, T("切り替え"))),
+      h("p", { class: "muted small" }, T("セッションに /model を送ります。次の応答から新しいモデルになります。")),
+      h("div", { class: "actions" }, h("button", { class: "btn" }, T("閉じる"))));
+  });
+}
+
+function codexModelMenu(current, pick, models) {
+  dialog((body, close) => {
+    const cur = (current || "").toLowerCase();
+    const go = (arg) => { close(); pick(arg); };
+    body.append(h("h1", {}, T("モデルを切り替え")),
+      current ? h("p", { class: "muted small" }, T("いまのモデル: {0}", current)) : null,
+      h("div", { class: "dirlist skills model-list" }, models.map((m) => h("div", { class: cur.startsWith(m.name.toLowerCase()) ? "on" : null },
+        h("div", { onclick: () => go(m.id) }, h("b", {}, m.name), h("span", { class: "muted small mono" }, " /model " + m.id)),
+        h("div", { class: "row wrap" }, (m.efforts || []).map((e) => h("button", { type: "button", class: "btn small" + (cur === (m.name + " " + e).toLowerCase() ? " primary" : ""),
+          title: e === m.default_effort ? T("このモデルの既定") : null, onclick: () => go(`${m.id} --reasoning=${e}`) }, e)))))),
       h("p", { class: "muted small" }, T("セッションに /model を送ります。次の応答から新しいモデルになります。")),
       h("div", { class: "actions" }, h("button", { class: "btn" }, T("閉じる"))));
   });
@@ -5089,6 +5171,32 @@ function usageDialog(u, title) {
 
 // Claude Code built-ins worth having one tap away (the device's own skills
 // and commands are appended from /hub/skills).
+// CODEX_SLASH: the same for a Codex session (Codex 0.179.0's own commands,
+// without those that end or delete the conversation or sign the host out).
+const CODEX_SLASH = [
+  { name: "compact", description: T("会話を要約して文脈を圧縮") },
+  { name: "new", description: T("新しい会話を始める") },
+  { name: "model", description: T("モデルを切り替え") },
+  { name: "status", description: T("バージョン・モデル・アカウントの状態") },
+  { name: "review", description: T("変更のレビュー") },
+  { name: "diff", description: T("変更の差分を見る") },
+  { name: "plan", description: T("計画だけ立てるモード") },
+  { name: "recap", description: T("ここまでの要約") },
+  { name: "init", description: T("AGENTS.md を作成") },
+  { name: "permissions", description: T("ツールの許可設定") },
+  { name: "fast", description: T("Fast モードの切り替え") },
+  { name: "goal", description: T("目標を決めて長く続けさせる") },
+  { name: "resume", description: T("別の会話を再開") },
+  { name: "fork", description: T("この会話を枝分かれさせる") },
+  { name: "rename", description: T("会話の名前を変える") },
+  { name: "export", description: T("会話を書き出す") },
+  { name: "skills", description: T("スキルを使う") },
+  { name: "subagents", description: T("サブエージェントの管理") },
+  { name: "mcp", description: T("MCP サーバーの管理") },
+  { name: "hooks", description: T("フックの設定") },
+  { name: "memories", description: T("メモリの設定") },
+  { name: "ps", description: T("裏で動いている端末の一覧") },
+];
 const BUILTIN_SLASH = [
   { name: "compact", description: T("会話を要約して文脈を圧縮") },
   { name: "clear", description: T("会話をクリア") },
@@ -5981,9 +6089,10 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     slashBox.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
   };
   const showSlash = async () => {
-    const tok = isCodex(session) ? null : slashToken(); // the list is Claude Code's
+    const tok = slashToken();
     if (!tok || tok.start === slashShut) { slashTok = null; slashHits = []; slashBox.hidden = true; return; }
     slashShut = -1;
+    if (!slashList && isCodex(session)) slashList = CODEX_SLASH; // its own commands; Claude Code's skills aren't its
     if (!slashList) {
       const q = new URLSearchParams({ dir: session?.cwd || "" });
       if (sid) q.set("session", sid);
@@ -6066,12 +6175,14 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
   const statusLine = h("div", { class: "chat-status", hidden: true, role: "button", tabindex: "0", title: T("トークンと API 換算コストの内訳"), onclick: () => lastUsage && usageDialog(lastUsage, T("このセッションの使用量")) });
   statusLine.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === statusLine) { e.preventDefault(); statusLine.click(); } });
   // The model name opens the model menu, which types `/model <arg>`.
-  function openModelMenu() {
+  async function openModelMenu() {
+    const codex = isCodex(session) ? await codexModels(id) : null;
     const fresh = liveSt?.data;
     const current = fresh?.model?.display_name || fresh?.model?.id || (lastUsage?.model ? modelName(lastUsage.model) : "");
     modelMenu(current, async (arg) => {
       if (!hosted || !ptyKey) return toast(T("このセッションは ccdash 上で動いていないため切り替えできません"), 4000);
-      if (promptEl.childElementCount) return toast(T("Claude が選択を待っています。先に上のカードで回答してください"), 4000);
+      if (promptEl.childElementCount) return toast(isCodex(session) ? T("Codex が選択を待っています。先に上のカードで回答してください") : T("Claude が選択を待っています。先に上のカードで回答してください"), 4000);
+      if (isCodex(session) && session.status === "active") return toast(T("作業が終わってから切り替えてください"), 4000);
       haptic();
       try {
         await d.post(`/pty/${encodeURIComponent(ptyKey)}/input`, { text: "/model " + arg, submit: true });
@@ -6079,7 +6190,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
         statusSig = "";
         setTimeout(poll, 800);
       } catch (e) { toast(e.message); }
-    });
+    }, codex);
   }
   let liveSt = null, statusSig = "";
   const paintStatus = () => {
@@ -6089,7 +6200,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     if (sig === statusSig) return;
     statusSig = sig;
     statusLine.hidden = !fresh && !lastUsage;
-    const onModel = hosted && !isCodex(session) ? openModelMenu : null;
+    const onModel = hosted ? openModelMenu : null;
     statusLine.replaceChildren(...(fresh ? liveStatusParts(fresh, onModel) : lastUsage ? statusParts(lastUsage, onModel) : []));
   };
   root = h("div", { class: decisionOnly ? "chat-wrap decision" : compact ? "tile chat-wrap compact" : "chat-wrap" }, bar, decisionOnly ? reasonEl : null, agentBar, agentList, scroller,
@@ -6572,7 +6683,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     if (hosted) {
       const scr = await d.get(`/pty/${encodeURIComponent(ptyKey)}/text`).catch(() => null);
       const askPending = items.some((x) => x.kind === "tool" && x.name === "AskUserQuestion" && x.result == null);
-      const pr = scr && !askPending && screenPrompt(scr.rows);
+      const pr = scr && !askPending && screenPrompt(scr.rows, isCodex(session) || isCodex(ptys.find((p) => p.key === ptyKey)));
       if (!scr) {
         // The screen read failed (a blip): keep the card, and whatever is
         // being typed into it, until a read says the dialog is gone.

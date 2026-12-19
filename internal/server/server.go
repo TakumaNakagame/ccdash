@@ -398,6 +398,13 @@ func (s *Server) syncInstalledHooks() {
 	if err == nil && !cfg.AutoInstallSync {
 		return
 	}
+	if in, err := hookcfg.DefaultCodexInstall(); err == nil && hookcfg.CodexStale(in.Path) {
+		if changed, err := in.ApplyCodex(); err != nil {
+			log.Printf("codex hooks sync: %v", err)
+		} else {
+			log.Printf("codex hooks: hook.sh brought up to date (hooks.json changed: %v)", changed)
+		}
+	}
 	in, err := hookcfg.DefaultInstall()
 	if err != nil {
 		log.Printf("hooks sync: %v", err)

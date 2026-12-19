@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TakumaNakagame/ccdash/internal/codex"
 	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/tasks"
 	"github.com/TakumaNakagame/ccdash/internal/transcript"
@@ -100,6 +101,8 @@ type StartInfo struct {
 	Setup bool   `json:"setup"`
 	// Agents the collector can start; none named = claude only.
 	Agents []string `json:"agents,omitempty"`
+	// CodexModels: what its Codex offers the signed-in account.
+	CodexModels []codex.Model `json:"codex_models,omitempty"`
 }
 
 // orchestratedTimeout bounds a start that may run the operator's setup

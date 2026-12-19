@@ -69,6 +69,7 @@ type cached struct {
 	offset int64
 	skip   bool
 	d      Discovered
+	st     Status
 }
 
 var (
@@ -161,10 +162,12 @@ func (c *cached) apply(b []byte) {
 		c.d.Exec = src == "exec"
 	case "turn_context":
 		var m struct {
-			Model string `json:"model"`
+			Model  string `json:"model"`
+			Effort string `json:"effort"`
 		}
 		if json.Unmarshal(l.Payload, &m) == nil && m.Model != "" {
 			c.d.Model = m.Model
+			c.st.Model, c.st.Effort = m.Model, m.Effort
 		}
 	case "event_msg":
 		var e event
@@ -188,8 +191,47 @@ func (c *cached) apply(b []byte) {
 					c.d.Title = it.text()
 				}
 			}
+		case "thread_settings_applied": // /model between turns
+			var m struct {
+				Settings struct {
+					Model  string `json:"model"`
+					Effort string `json:"reasoning_effort"`
+				} `json:"thread_settings"`
+			}
+			if json.Unmarshal(l.Payload, &m) == nil && m.Settings.Model != "" {
+				c.st.Model, c.st.Effort = m.Settings.Model, m.Settings.Effort
+			}
+			return
+		case "token_count":
+			var m struct {
+				Info *struct {
+					Last struct {
+						Total int64 `json:"total_tokens"`
+					} `json:"last_token_usage"`
+					Window int64 `json:"model_context_window"`
+				} `json:"info"`
+				Limits *struct {
+					Primary   *Limit `json:"primary"`
+					Secondary *Limit `json:"secondary"`
+				} `json:"rate_limits"`
+			}
+			if json.Unmarshal(l.Payload, &m) != nil {
+				return
+			}
+			if m.Info != nil {
+				c.st.ContextUsed, c.st.ContextWindow = m.Info.Last.Total, m.Info.Window
+			}
+			if m.Limits != nil {
+				c.st.Limits = nil
+				for _, x := range []*Limit{m.Limits.Primary, m.Limits.Secondary} {
+					if x != nil {
+						c.st.Limits = append(c.st.Limits, *x)
+					}
+				}
+			}
+			return
 		default:
-			return // settings, token counts: not activity
+			return // not activity
 		}
 		if !ts.IsZero() {
 			c.d.LastEntry = ts

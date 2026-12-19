@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/TakumaNakagame/ccdash/internal/codex"
 )
 
 // Store is the minimal capability Load/Set/ActionFunc need: read/write raw
@@ -148,6 +150,10 @@ type Settings struct {
 	// DefaultEffort is the same for `claude --effort`: "" (claude's own),
 	// low, medium, high, xhigh or max.
 	DefaultEffort string
+	// DefaultCodexModel / DefaultCodexEffort are the same for the Codex
+	// sessions ccdash starts (codex --model, model_reasoning_effort).
+	DefaultCodexModel  string
+	DefaultCodexEffort string
 	// The orchestrator role (docs/decisions/0009-orchestrator.md §7, §12):
 	// what ccdash adds whenever it starts or resumes a session whose role
 	// is orchestrator / project-orchestrator.
@@ -300,6 +306,8 @@ const (
 	keyHideHeadless     = "hide_headless"
 	keyDefaultModel     = "default_model"
 	keyDefaultEffort    = "default_effort"
+	keyCodexModel       = "default_codex_model"
+	keyCodexEffort      = "default_codex_effort"
 	keyOrchDeny         = "orchestrator_deny"
 	keyOrchModel        = "orchestrator_model"
 	keyOrchEffort       = "orchestrator_effort"
@@ -405,6 +413,16 @@ func loadPairs(out *Settings) []loadPair {
 		{keyDefaultEffort, func(v string) {
 			if ValidEffort(v) {
 				out.DefaultEffort = v
+			}
+		}},
+		{keyCodexModel, func(v string) {
+			if ValidModel(v) {
+				out.DefaultCodexModel = v
+			}
+		}},
+		{keyCodexEffort, func(v string) {
+			if codex.ValidEffort(v) {
+				out.DefaultCodexEffort = v
 			}
 		}},
 		{keyOrchDeny, func(v string) {
@@ -716,6 +734,8 @@ func AllSpecs() []Spec {
 		{Key: keyTrustedDirs, Label: "Trusted folders", Help: "Folders (comma-separated, ~/ allowed) where claude started by ccdash (n, the portal, MCP start_session) skips Claude Code's folder-trust question: ccdash marks the folder trusted in ~/.claude.json first. Covers subfolders. Empty = off.", Kind: KindString},
 		{Key: keyDefaultModel, Label: "Default model", Help: "Model for every NEW session ccdash starts (n, the portal, MCP start_session) unless one is chosen at the start: an alias (fable, opus, sonnet, haiku) or a full model id, passed as claude --model. Empty = leave it to claude, which keeps using the last model picked in any session. Never applied when a session is resumed.", Kind: KindString},
 		{Key: keyDefaultEffort, Label: "Default effort", Help: "Reasoning effort for every NEW session ccdash starts unless one is chosen at the start, passed as claude --effort. default = leave it to claude. Never applied when a session is resumed.", Kind: KindEnum, Options: append([]string{effortDefault}, Efforts...)},
+		{Key: keyCodexModel, Label: "Default model (Codex)", Help: "Model for every NEW Codex session ccdash starts unless one is chosen at the start: an OpenAI model id such as gpt-6.3-astra, passed as codex --model. Empty = Codex's own config. Never applied when a session is resumed.", Kind: KindString},
+		{Key: keyCodexEffort, Label: "Default effort (Codex)", Help: "Reasoning effort for every NEW Codex session ccdash starts unless one is chosen at the start. default = Codex's own. Never applied when a session is resumed.", Kind: KindEnum, Options: append([]string{effortDefault}, codex.Efforts...)},
 		{Key: keyIgnoreDirs, Label: "Ignored folders", Help: "Folders (comma-separated, ~/ allowed) whose claude runs ccdash never lists — for cron jobs and other automation (claude -p). Covers subfolders. Sessions ccdash starts there (n, the portal, MCP start_session) still show. A run can also opt out with CCDASH_IGNORE=1 in its environment. Empty = off.", Kind: KindString},
 		{Key: keySessionSetupCmd, Label: "Session setup command", Help: "A shell command the collector runs before every session an MCP start_session starts (not n, the portal or handoff-mcp). It gets CCDASH_BRIEF_FILE (the full brief, a temp file), CCDASH_PROJECT, CCDASH_TITLE, CCDASH_CWD and CCDASH_PARENT; the last line it prints, if an existing absolute directory, becomes the session's directory. A non-zero exit or 60 s without finishing fails the start. Can only be changed on this machine (not in remote mode, not from the hub). Empty = off.", Kind: KindString},
 		{Key: keyAutoContinue, Label: "Continue after a lost connection", Help: "When a hosted session's turn ends on \"API Error: Connection lost mid-response\" (a dock swap, Wi-Fi ⇄ wired, sleep, a VPN reconnect), type a short \"go on\" into it once the network is back — under the message rules (never on an approval, a question or a menu, never mid-turn), at most once per error and 3 times an hour, not within 2 minutes of someone typing into it. Sessions ccdash doesn't run are left alone.", Kind: KindBool},
@@ -836,6 +856,13 @@ func Get(s Settings, key string) any {
 			return effortDefault
 		}
 		return s.DefaultEffort
+	case keyCodexModel:
+		return s.DefaultCodexModel
+	case keyCodexEffort:
+		if s.DefaultCodexEffort == "" {
+			return effortDefault
+		}
+		return s.DefaultCodexEffort
 	case keyOrchDeny:
 		return s.OrchestratorDeny
 	case keyOrchModel:
@@ -957,6 +984,23 @@ func Set(ctx context.Context, st Store, s Settings, key string, value any) (Sett
 		}
 		value = e
 		s.DefaultEffort = e
+	case keyCodexModel:
+		m := strings.TrimSpace(value.(string))
+		if !ValidModel(m) {
+			return s, fmt.Errorf("default_codex_model: %q is not a model name (letters, digits and . _ - : [ ], at most 64, not starting with a symbol)", m)
+		}
+		value = m
+		s.DefaultCodexModel = m
+	case keyCodexEffort:
+		e := value.(string)
+		if e == effortDefault {
+			e = ""
+		}
+		if !codex.ValidEffort(e) {
+			return s, fmt.Errorf("default_codex_effort: %q is not one of %s", e, strings.Join(codex.Efforts, ", "))
+		}
+		value = e
+		s.DefaultCodexEffort = e
 	case keyOrchDeny:
 		ts, err := ParseDeny(value.(string))
 		if err != nil {
