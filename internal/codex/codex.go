@@ -44,6 +44,17 @@ func RolloutID(path string) string {
 // IsRollout reports whether path is a Codex session record.
 func IsRollout(path string) bool { return RolloutID(path) != "" }
 
+// Present reports whether Codex has been set up here (its config directory
+// exists); ccdash offers to start it only then.
+func Present() bool {
+	h, err := Home()
+	if err != nil {
+		return false
+	}
+	fi, err := os.Stat(h)
+	return err == nil && fi.IsDir()
+}
+
 // Args is codex's command line for a new session (resumeID "") or a resumed
 // one. --no-daemon always: the shared app-server would run every session's
 // hooks and MCP servers with the environment of whichever session started
@@ -51,7 +62,12 @@ func IsRollout(path string) bool { return RolloutID(path) != "" }
 //
 // trust is a directory to mark trusted for this run ("" = none), so Codex
 // doesn't stop at its folder question; the caller decides it may.
-func Args(resumeID, model, effort, trust, prompt string) []string {
+//
+// mcpExe is the ccdash binary Codex runs as this session's MCP server
+// ("" = none). It goes on the command line, not into Codex's config: only a
+// session ccdash hosts has a use for it. The two tools it offers need no
+// confirmation each time — they reach only ccdash.
+func Args(resumeID, model, effort, trust, mcpExe, prompt string) []string {
 	var args []string
 	if resumeID != "" {
 		args = append(args, "resume")
@@ -66,6 +82,12 @@ func Args(resumeID, model, effort, trust, prompt string) []string {
 	if trust != "" {
 		key, _ := json.Marshal(trust) // a JSON string is a TOML one
 		args = append(args, "-c", "projects={"+string(key)+`={trust_level="trusted"}}`)
+	}
+	if mcpExe != "" {
+		exe, _ := json.Marshal(mcpExe)
+		args = append(args, "-c", "mcp_servers.ccdash={command="+string(exe)+`,args=["mcp","--agent","codex"],`+
+			`env_vars=["CCDASH_WRAPPER_PID","CCDASH_PORT","XDG_STATE_HOME","XDG_CONFIG_HOME"],`+
+			`tools={set_status={approval_mode="approve"},tell_session={approval_mode="approve"}}}`)
 	}
 	if resumeID != "" {
 		args = append(args, resumeID)
@@ -87,7 +109,17 @@ func ComposerEmpty(rows []string) bool {
 			last = i
 		}
 	}
-	if last < 1 || last+1 >= len(rows) || !isRule(rows[last-1]) || !isRule(rows[last+1]) {
+	// The composer's frame is a rule on a plain terminal and a shaded blank
+	// line where Codex knows the background; its key hint follows. A dialog
+	// takes the place of all three.
+	if last < 1 || last+1 >= len(rows) || !isEdge(rows[last-1]) || !isEdge(rows[last+1]) {
+		return false
+	}
+	hint := false
+	for _, r := range rows[last+1:] {
+		hint = hint || strings.Contains(r, "? for shortcuts")
+	}
+	if !hint {
 		return false
 	}
 	for _, r := range rows {
@@ -100,9 +132,9 @@ func ComposerEmpty(rows []string) bool {
 
 const composerHint = "› Ask Codex to do anything"
 
-func isRule(s string) bool {
+func isEdge(s string) bool {
 	s = strings.TrimSpace(s)
-	return len(s) >= 10*len("─") && strings.Trim(s, "─") == ""
+	return s == "" || len(s) >= 10*len("─") && strings.Trim(s, "─") == ""
 }
 
 // Dialog is the question a Codex dialog on screen asks the operator, "" when

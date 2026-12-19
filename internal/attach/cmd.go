@@ -20,8 +20,7 @@ func viaShell(name string, args []string) *exec.Cmd {
 	if shell == "" {
 		return exec.Command(name, args...)
 	}
-	parts := make([]string, 0, len(args)+1)
-	parts = append(parts, name)
+	parts := []string{name}
 	for _, a := range args {
 		parts = append(parts, shellQuote(a))
 	}

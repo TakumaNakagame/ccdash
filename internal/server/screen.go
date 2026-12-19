@@ -672,6 +672,7 @@ type ptyInfo struct {
 	// Parent: the session that started it (ptyStartReq.Parent), so that
 	// session can find its spawns before they have a row.
 	Parent string `json:"parent,omitempty"`
+	Tag    int    `json:"tag,omitempty"` // store.PTY.Tag
 }
 
 // handlePTYList reports every registered ptyKey (aliases included) so the
@@ -681,7 +682,7 @@ func (s *Server) handlePTYList(w http.ResponseWriter, _ *http.Request) {
 	out := make([]ptyInfo, 0, len(s.ptyMap))
 	for k, e := range s.ptyMap {
 		cols, rows := e.size()
-		out = append(out, ptyInfo{Key: k, Alive: e.sess.Alive(), PID: e.sess.PID(), Cols: cols, Rows: rows, Cwd: e.cwd, Prompt: e.prompt, Parent: e.parent})
+		out = append(out, ptyInfo{Key: k, Alive: e.sess.Alive(), PID: e.sess.PID(), Cols: cols, Rows: rows, Cwd: e.cwd, Prompt: e.prompt, Parent: e.parent, Tag: e.tag})
 	}
 	s.ptyMu.Unlock()
 	w.Header().Set("Content-Type", "application/json")

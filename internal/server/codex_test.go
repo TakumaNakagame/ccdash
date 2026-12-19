@@ -38,6 +38,9 @@ func codexRow(t *testing.T, s *Server, id string) {
 func TestCodexStart(t *testing.T) {
 	cl := childCmd(t, "cat")
 	cx := codexChild(t, "cat")
+	exe := ccdashExe
+	ccdashExe = func() string { return "" }
+	t.Cleanup(func() { ccdashExe = exe })
 	s, _, tok := newTestServer(t)
 	t.Cleanup(s.closeAllPTYs)
 	if r := do(t, s, "POST", "/pty/start", tok, []byte(`{"agent":"codex","model":"gpt-6.3-astra","prompt":"hi"}`)); r.status != 200 || !strings.Contains(string(r.body), `"agent":"codex"`) {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/TakumaNakagame/ccdash/internal/codex"
 	"github.com/TakumaNakagame/ccdash/internal/model"
 
 	"net/http"
@@ -100,11 +101,15 @@ func (s *Server) handleAPIStartInfo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	agents := []string{"claude"}
+	if codex.Present() {
+		agents = append(agents, model.AgentCodex)
+	}
 	writeOK(w, map[string]any{
 		"dir": dir,
 		// Which agents POST /pty/start takes here; an older collector
 		// names none and would start claude whatever was asked.
-		"agents": []string{"claude", model.AgentCodex},
+		"agents": agents,
 		"setup":  strings.TrimSpace(s.startDefaults().SessionSetupCommand) != "",
 	})
 }

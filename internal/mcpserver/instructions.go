@@ -223,6 +223,9 @@ func (s *Server) instructions() string {
 	if s.sender != "" {
 		return senderInstructions(s.sender, links)
 	}
+	if s.codex {
+		return codexInstructions
+	}
 	role, project := s.myRole(context.Background())
 	if !model.IsOrchestrator(role) {
 		return instructionsFor(s.readOnly, multi, links)

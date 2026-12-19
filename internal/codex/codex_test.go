@@ -44,7 +44,8 @@ const (
 › 1. Trust and continue
   2. Back to Agent Command Center
   enter continue · esc back · ^c quit`
-	idle = "• done\n  Worked for <1s\n" + rule + "\n› Ask Codex to do anything\n" + rule + "\n  ? for shortcuts"
+	shaded = "▸ Worked for <1s\n• mock reply 1\n\n› Ask Codex to do anything\n\n  gpt-6.3-astra default · /w/web · カットを選んで\n  ← for agents · ? for shortcuts      ⚠ 1 warning · f2 to view"
+	idle   = "• done\n  Worked for <1s\n" + rule + "\n› Ask Codex to do anything\n" + rule + "\n  ? for shortcuts"
 )
 
 // TestScreens: the screens are Codex 0.179.0's own. Typing is allowed on the
@@ -54,16 +55,18 @@ func TestScreens(t *testing.T) {
 		screen, dialog string
 		empty          bool
 	}{
-		"idle":        {idle, "", true},
-		"approval":    {approval, "Would you like to run the following command?", false},
-		"question":    {question, "Which color?", false},
-		"folder":      {folderTrust, "Trust this folder?", false},
-		"hooks":       {hooksReview, "Hooks need review", false},
-		"working":     {"• Working (0s • esc to interrupt)\n" + idle, "", false},
-		"draft":       {rule + "\n› half a thought\n" + rule, "", false},
-		"unknown":     {"Something new\n› 1. Yes\n  2. No", "", false},
-		"blank":       {"", "", false},
-		"quoted hint": {"› Ask Codex to do anything\n• you said that\n" + approval, "Would you like to run the following command?", false},
+		"idle":         {idle, "", true},
+		"idle, shaded": {shaded, "", true},
+		"no key hint":  {rule + "\n› Ask Codex to do anything\n" + rule, "", false},
+		"approval":     {approval, "Would you like to run the following command?", false},
+		"question":     {question, "Which color?", false},
+		"folder":       {folderTrust, "Trust this folder?", false},
+		"hooks":        {hooksReview, "Hooks need review", false},
+		"working":      {"• Working (0s • esc to interrupt)\n" + idle, "", false},
+		"draft":        {rule + "\n› half a thought\n" + rule, "", false},
+		"unknown":      {"Something new\n› 1. Yes\n  2. No", "", false},
+		"blank":        {"", "", false},
+		"quoted hint":  {"› Ask Codex to do anything\n• you said that\n" + approval, "Would you like to run the following command?", false},
 	} {
 		rows := strings.Split(c.screen, "\n")
 		if got := ComposerEmpty(rows); got != c.empty {
@@ -76,10 +79,10 @@ func TestScreens(t *testing.T) {
 }
 
 func TestArgs(t *testing.T) {
-	if got, want := Args("", "gpt-6.3-astra", "low", "", "hi"), []string{"--no-daemon", "--model", "gpt-6.3-astra", "-c", "model_reasoning_effort=low", "hi"}; !reflect.DeepEqual(got, want) {
+	if got, want := Args("", "gpt-6.3-astra", "low", "", "", "hi"), []string{"--no-daemon", "--model", "gpt-6.3-astra", "-c", "model_reasoning_effort=low", "hi"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("new: %q", got)
 	}
-	if got, want := Args("id-1", "", "", `/w/a "b"`, "go on"), []string{"resume", "--no-daemon", "-c", `projects={"/w/a \"b\""={trust_level="trusted"}}`, "id-1", "go on"}; !reflect.DeepEqual(got, want) {
+	if got, want := Args("id-1", "", "", `/w/a "b"`, "", "go on"), []string{"resume", "--no-daemon", "-c", `projects={"/w/a \"b\""={trust_level="trusted"}}`, "id-1", "go on"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("resume: %q", got)
 	}
 }

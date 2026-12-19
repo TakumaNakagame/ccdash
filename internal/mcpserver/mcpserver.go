@@ -46,6 +46,7 @@ type Server struct {
 	version  string
 	readOnly bool
 	sender   string // --sender: the outside sender this server acts as (sender.go); "" = a claude session
+	codex    bool   // --agent codex: the caller is a Codex session (codex.go)
 	hubURL   string // hub origin for session links; "" = not joined, no links
 	fleet    *Fleet // the other hosts through the hub; nil = this machine only (hosts.go)
 	now      func() time.Time
@@ -71,6 +72,9 @@ func New(st store.Store, version string, readOnly bool) *Server {
 func (s *Server) tools() []map[string]any {
 	if s.sender != "" {
 		return s.senderTools()
+	}
+	if s.codex {
+		return s.codexTools()
 	}
 	// set_status touches only the caller's own session, so --read-only
 	// keeps it: the status rule holds in every session.
@@ -527,6 +531,9 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 	if s.sender != "" && !senderOffers(name) {
 		return "", fmt.Errorf("%s is not available: ccdash mcp runs as the outside sender %s", name, s.sender)
 	}
+	if s.codex && !codexOffers(name) {
+		return "", fmt.Errorf("%s is not available to a Codex session", name)
+	}
 	if v, ok, err := s.callTask(ctx, name, raw); ok {
 		if err != nil {
 			return "", err
@@ -582,6 +589,14 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return "", fmt.Errorf("bad arguments: %w", err)
+		}
+	}
+	if s.codex {
+		// The schema says so; a model may still try.
+		if args.Session = strings.TrimSpace(args.Session); name == "tell_session" && args.Session != "parent" {
+			return "", fmt.Errorf(`session must be "parent": a Codex session writes only to the session that started it`)
+		} else if name == "set_status" {
+			args.Session = ""
 		}
 	}
 	var v any
@@ -1462,7 +1477,7 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 		// An older collector ignores the field and would start claude.
 		info, err := h.st.StartInfo(ctx, project)
 		if err != nil || !slices.Contains(info.Agents, agent) {
-			return nil, fmt.Errorf("the ccdash collector on %s can't start %s (an older version?)", hostLabel(h), agent)
+			return nil, fmt.Errorf("the ccdash collector on %s can't start %s (it isn't set up there, or ccdash is an older version)", hostLabel(h), agent)
 		}
 	}
 	if cwd == "" {

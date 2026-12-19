@@ -696,6 +696,7 @@ ccdash to also record tmux pane / session and the wrapper PID.`,
 func mcpCmd(rf *remoteFlags, version string) *cobra.Command {
 	var readOnly bool
 	var hubURL, sender string
+	var agent string
 	c := &cobra.Command{
 		Use:   "mcp",
 		Short: "Let Claude see and organize ccdash (projects, sessions, status) as an MCP server (stdio)",
@@ -726,6 +727,9 @@ start_session / my_sessions / tell_session for the sessions it starts
 			if sender != "" {
 				return runSenderMCP(cmd.Context(), rf, version, sender, hubURL)
 			}
+			if agent != "" && agent != "claude" && agent != model.AgentCodex {
+				return fmt.Errorf("--agent must be claude or codex")
+			}
 			st, closeFn, err := openStore(rf)
 			if err != nil {
 				return err
@@ -750,11 +754,16 @@ start_session / my_sessions / tell_session for the sessions it starts
 			if fleet != nil {
 				srv = srv.WithFleet(fleet)
 			}
+			if agent == model.AgentCodex {
+				tag, _ := strconv.Atoi(os.Getenv("CCDASH_WRAPPER_PID"))
+				srv = srv.WithCodex(tag)
+			}
 			return srv.Serve(cmd.Context(), os.Stdin, os.Stdout)
 		},
 	}
 	c.Flags().BoolVar(&readOnly, "read-only", false, "only offer the viewing tools")
 	c.Flags().StringVar(&hubURL, "hub-url", "", "hub origin for session links (default: the hub this machine joined)")
+	c.Flags().StringVar(&agent, "agent", "", "the agent it runs under: claude, or codex (only set_status and messages to its parent; ccdash passes it to the Codex sessions it hosts)")
 	c.Flags().StringVar(&sender, "sender", "", "act as this registered outside sender (token in $CCDASH_SENDER_TOKEN; needs a remote collector)")
 	return c
 }

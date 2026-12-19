@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -55,6 +57,19 @@ func (s *Server) agentFor(req ptyStartReq) (string, error) {
 	return "", fmt.Errorf("agent must be claude or codex")
 }
 
+// ccdashExe is this binary's path, for the MCP server a Codex session runs;
+// a variable for tests.
+var ccdashExe = func() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	return exe
+}
+
 // codexStartArgs is Codex's command line for req, or why ccdash won't start
 // it. What Codex may do (sandbox, approvals) stays with the machine's own
 // Codex config: a flag here would override limits the operator set there.
@@ -75,7 +90,7 @@ func codexStartArgs(req ptyStartReq, cfg settings.Settings) ([]string, error) {
 	if req.Cwd != "" && claudecfg.Under(req.Cwd, cfg.TrustedDirs) {
 		trust = req.Cwd // the operator's trusted_dirs, as pretrust does for claude
 	}
-	return codex.Args(req.ResumeID, req.Model, req.Effort, trust, req.Prompt), nil
+	return codex.Args(req.ResumeID, req.Model, req.Effort, trust, ccdashExe(), req.Prompt), nil
 }
 
 // hookAgent is the agent that fired a hook.
