@@ -84,6 +84,8 @@ func openStoreFile(path string) (*store, error) {
 	for _, q := range []string{
 		`ALTER TABLE devices ADD COLUMN peer_access TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE devices ADD COLUMN letter TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE push_subs ADD COLUMN view TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE push_subs ADD COLUMN notify_all INTEGER NOT NULL DEFAULT 0`,
 	} {
 		if _, err := db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			_ = db.Close()
@@ -133,6 +135,26 @@ func (s *store) secret(ctx context.Context, k string, gen func() string) (string
 func (s *store) putKV(ctx context.Context, k, v string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, v)
 	return err
+}
+
+func (s *store) updateKV(ctx context.Context, k string, fn func(string) (string, bool)) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var old string
+	if err := tx.QueryRowContext(ctx, `SELECT v FROM kv WHERE k = ?`, k).Scan(&old); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	v, ok := fn(old)
+	if !ok {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, v); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ErrDuplicateName is returned when a device name is already taken.

@@ -78,6 +78,8 @@ type docSub struct {
 	Endpoint  string    `json:"endpoint"`
 	P256dh    string    `json:"p256dh"`
 	Auth      string    `json:"auth"`
+	View      string    `json:"view,omitempty"`
+	All       bool      `json:"notify_all,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -87,7 +89,7 @@ func (d docDevice) device() Device {
 }
 
 func (s docSub) sub() pushSub {
-	return pushSub{ID: s.ID, Email: s.Email, Endpoint: s.Endpoint, P256dh: s.P256dh, Auth: s.Auth}
+	return pushSub{ID: s.ID, Email: s.Email, Endpoint: s.Endpoint, P256dh: s.P256dh, Auth: s.Auth, View: s.View, All: s.All}
 }
 
 func (d *stateDoc) clone() stateDoc {
@@ -470,16 +472,31 @@ func (s *k8sStore) ensureLocalDevice(ctx context.Context, name string) (Device, 
 	return out, err
 }
 
+func (s *k8sStore) updateKV(ctx context.Context, k string, fn func(string) (string, bool)) error {
+	return s.mutate(ctx, func(d *stateDoc) error {
+		v, ok := fn(d.KV[k])
+		if !ok {
+			return errNoChange
+		}
+		if d.KV == nil {
+			d.KV = map[string]string{}
+		}
+		d.KV[k] = v
+		return nil
+	})
+}
+
 func (s *k8sStore) addSub(ctx context.Context, email string, sub pushSub) error {
 	return s.mutate(ctx, func(d *stateDoc) error {
 		for i := range d.Subs {
 			if d.Subs[i].Endpoint == sub.Endpoint {
 				d.Subs[i].Email, d.Subs[i].P256dh, d.Subs[i].Auth = email, sub.P256dh, sub.Auth
+				d.Subs[i].View, d.Subs[i].All = sub.View, sub.All
 				return nil
 			}
 		}
 		d.NextSubID++
-		d.Subs = append(d.Subs, docSub{ID: d.NextSubID, Email: email, Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth, CreatedAt: time.Now().UTC()})
+		d.Subs = append(d.Subs, docSub{ID: d.NextSubID, Email: email, Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth, View: sub.View, All: sub.All, CreatedAt: time.Now().UTC()})
 		return nil
 	})
 }

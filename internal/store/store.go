@@ -21,6 +21,7 @@ import (
 	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/tasks"
 	"github.com/TakumaNakagame/ccdash/internal/transcript"
+	"github.com/TakumaNakagame/ccdash/internal/views"
 )
 
 // TailResult is the parsed live-tail plus the metadata the TUI needs to
@@ -202,6 +203,11 @@ type Store interface {
 	// RenameProject renames a project, merging it into an existing one of
 	// the new name.
 	RenameProject(ctx context.Context, from, to string) error
+	// Views lists the Views (internal/views), deleted ones included —
+	// views.Live drops them; PutView saves one edit: a new View (no ID), a
+	// changed or a deleted one.
+	Views(ctx context.Context) ([]views.View, error)
+	PutView(ctx context.Context, v views.View) (views.View, error)
 	// MoveProject moves a project delta places in the list order
 	// (negative = toward the newest end); SetProjectOrder puts the named
 	// projects first in that order.

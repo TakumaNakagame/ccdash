@@ -40,6 +40,7 @@ var senderReadRoutes = []string{
 	"GET /api/sessions",
 	"GET /api/approvals",
 	"GET /api/projects",
+	"GET /api/views",
 	"GET /api/start-info",
 	"GET /api/restart",
 	"GET /api/login",

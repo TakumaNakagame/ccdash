@@ -22,6 +22,7 @@ import (
 	mdl "github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/settings"
 	"github.com/TakumaNakagame/ccdash/internal/tasks"
+	"github.com/TakumaNakagame/ccdash/internal/views"
 )
 
 const (
@@ -200,6 +201,10 @@ func (m *model) taskRows() []taskRow {
 	if m.tasksProjectOnly {
 		project = m.currentProject()
 	}
+	var ix *views.Index
+	if m.narrowed() {
+		ix = views.NewIndex(m.viewDefs, nil)
+	}
 	var rows []taskRow
 	cur := ""
 	for i, t := range m.tasks.Tasks {
@@ -207,6 +212,9 @@ func (m *model) taskRows() []taskRow {
 			continue
 		}
 		if m.tasksProjectOnly && t.Project != project {
+			continue
+		}
+		if ix != nil && !ix.HasProject(m.viewSel, t.Project) {
 			continue
 		}
 		if t.Bucket != cur {

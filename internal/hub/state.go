@@ -16,6 +16,9 @@ type stateStore interface {
 	// atomically, so replicas racing on an empty store agree on one value.
 	secret(ctx context.Context, k string, gen func() string) (string, error)
 	putKV(ctx context.Context, k, v string) error
+	// updateKV rewrites k from its latest value ("" = none yet) in one
+	// step; fn returning false leaves it. It may run more than once.
+	updateKV(ctx context.Context, k string, fn func(old string) (string, bool)) error
 
 	createDevice(ctx context.Context, name string) (Device, string, error)
 	rotateToken(ctx context.Context, id string) (string, error)

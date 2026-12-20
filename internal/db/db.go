@@ -13,6 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/TakumaNakagame/ccdash/internal/model"
+	"github.com/TakumaNakagame/ccdash/internal/views"
 )
 
 type DB struct {
@@ -157,6 +158,12 @@ func (d *DB) migrate() error {
 		`CREATE TABLE IF NOT EXISTS ignored_sessions (
 			session_id TEXT PRIMARY KEY,
 			at INTEGER NOT NULL
+		)`,
+		// The Views (views.go): one JSON document each, deleted ones kept
+		// as tombstones for the sync between machines.
+		`CREATE TABLE IF NOT EXISTS views (
+			id TEXT PRIMARY KEY,
+			doc TEXT NOT NULL
 		)`,
 	}
 	for _, s := range stmts {
@@ -1224,6 +1231,15 @@ func (d *DB) RenameProject(ctx context.Context, from, to string) error {
 	}
 	if err := bumpTasksRev(ctx, tx); err != nil {
 		return err
+	}
+	vs, err := loadViews(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if vs, changed := views.Rename(vs, from, to, n > 0, time.Now()); changed {
+		if err := saveViews(ctx, tx, vs); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

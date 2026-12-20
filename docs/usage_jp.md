@@ -141,6 +141,7 @@ ccdash                                              sessions: 4   ⚠ pending: 1
 ```sh
 ccdash --group home-lab          # ストリップ非表示・固定
 ccdash --group "deploy review"   # スペース含む user_group も OK
+ccdash --view 仕事               # その View から始める（TUI では v で切り替え）
 ```
 
 ## 5. 右ペイン transcript
@@ -591,6 +592,7 @@ claude mcp add --scope user ccdash -- ccdash mcp -r     # `ccdash remote set` �
 | `set_project` | セッションをプロジェクトに入れる (新しい名前なら作成)、`""` で外す |
 | `rename_project` | プロジェクト名の変更。既存のプロジェクト名にすると統合 |
 | `order_projects` | プロジェクトの並び順を指定 (指定したものが先頭) |
+| `list_views` / `set_view` / `remove_view` | View (プロジェクトをまとめた絞り込み) の一覧・作成と編集・削除。`overview` / `list_sessions` / `list_projects` / `list_tasks` は `view` で絞れる |
 | `set_project_color` | `#rrggbb` か `random` |
 | `set_title` | セッションのタイトル変更 (`""` で自動のタイトルに戻す) |
 | `set_later` | 「あとで見る」の印を付ける／外す (一覧の先頭にまとまる) |

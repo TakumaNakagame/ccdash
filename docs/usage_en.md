@@ -173,6 +173,7 @@ Pinning to a single tab at launch:
 ```sh
 ccdash --group home-lab          # locks the dashboard, hides the strip
 ccdash --group "deploy review"   # spaces are fine for user-named groups
+ccdash --view Work               # start with that View (v switches in the TUI)
 ```
 
 ## 5. Right-pane transcript
@@ -882,6 +883,7 @@ Tools:
 | `set_project` | put sessions into a project (a new name creates it) or take them out (`""`) |
 | `rename_project` | rename a project; renaming onto an existing one merges them |
 | `order_projects` | set the project order (listed ones first) |
+| `list_views` / `set_view` / `remove_view` | list, create / edit and delete Views (named sets of projects to narrow to); `overview` / `list_sessions` / `list_projects` / `list_tasks` take `view` |
 | `set_project_color` | `#rrggbb` or `random` |
 | `set_title` | rename a session (`""` = back to the automatic title) |
 | `set_later` | mark / clear "watch later" (gathered at the top of the list) |

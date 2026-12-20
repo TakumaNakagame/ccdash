@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/TakumaNakagame/ccdash/internal/usage"
+	"github.com/TakumaNakagame/ccdash/internal/views"
 	"io"
 	"net/http"
 	"net/url"
@@ -224,6 +225,20 @@ func (r *Remote) ListProjects(ctx context.Context) ([]model.Project, error) {
 func (r *Remote) RenameProject(ctx context.Context, from, to string) error {
 	return r.doJSON(ctx, mutationTimeout, http.MethodPost, "/api/projects/rename", nil,
 		map[string]any{"from": from, "to": to}, nil)
+}
+
+func (r *Remote) Views(ctx context.Context) ([]views.View, error) {
+	var out struct {
+		Views []views.View `json:"views"`
+	}
+	err := r.doJSON(ctx, 5*time.Second, http.MethodGet, "/api/views", nil, nil, &out)
+	return out.Views, err
+}
+
+func (r *Remote) PutView(ctx context.Context, v views.View) (views.View, error) {
+	var out views.View
+	err := r.doJSON(ctx, mutationTimeout, http.MethodPost, "/api/views", nil, v, &out)
+	return out, err
 }
 
 func (r *Remote) MoveProject(ctx context.Context, project string, delta int) error {

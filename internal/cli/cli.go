@@ -65,7 +65,7 @@ func (rf *remoteFlags) wantsRemote() bool {
 func Root(version string) *cobra.Command {
 	var keepServer bool
 	var showVersion bool
-	var initialGroup string
+	var initialGroup, initialView string
 	rf := &remoteFlags{}
 	root := &cobra.Command{
 		Use:     "ccdash",
@@ -95,7 +95,7 @@ spawns a collector — everything goes over HTTP.`,
 				fmt.Println(version)
 				return nil
 			}
-			return restartIfAsked(runTUI(cmd.Context(), keepServer, initialGroup, rf))
+			return restartIfAsked(runTUI(cmd.Context(), keepServer, initialGroup, initialView, rf))
 		},
 	}
 	root.Flags().BoolVarP(&keepServer, "keep-server", "k", false,
@@ -103,6 +103,7 @@ spawns a collector — everything goes over HTTP.`,
 	root.Flags().BoolVar(&showVersion, "version", false, "print version and exit")
 	root.Flags().StringVar(&initialGroup, "group", "",
 		"lock the dashboard to a single group (repo or user-named); hides the tab strip and disables group cycling")
+	root.Flags().StringVar(&initialView, "view", "", "start with this View (its name; \"all\" = everything) instead of the one picked last")
 	// --tab is the legacy spelling. Keep it accepted (hidden in --help) so
 	// existing scripts don't break, but encourage the new name.
 	root.Flags().StringVar(&initialGroup, "tab", "", "deprecated alias for --group")
@@ -1127,24 +1128,25 @@ func uninstallStatusLineCmd() *cobra.Command {
 
 func tuiCmd(rf *remoteFlags) *cobra.Command {
 	var keepServer bool
-	var initialGroup string
+	var initialGroup, initialView string
 	c := &cobra.Command{
 		Use:   "tui",
 		Short: "Open the dashboard TUI",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return restartIfAsked(runTUI(cmd.Context(), keepServer, initialGroup, rf))
+			return restartIfAsked(runTUI(cmd.Context(), keepServer, initialGroup, initialView, rf))
 		},
 	}
 	c.Flags().BoolVarP(&keepServer, "keep-server", "k", false,
 		"keep a detached collector running after the TUI exits")
 	c.Flags().StringVar(&initialGroup, "group", "",
 		"lock the dashboard to a single group")
+	c.Flags().StringVar(&initialView, "view", "", "start with this View instead of the one picked last")
 	c.Flags().StringVar(&initialGroup, "tab", "", "deprecated alias for --group")
 	_ = c.Flags().MarkHidden("tab")
 	return c
 }
 
-func runTUI(ctx context.Context, _ bool, lockGroup string, rf *remoteFlags) error {
+func runTUI(ctx context.Context, _ bool, lockGroup, view string, rf *remoteFlags) error {
 	rc, err := resolveRemote(rf)
 	if err != nil {
 		return err
@@ -1159,7 +1161,7 @@ func runTUI(ctx context.Context, _ bool, lockGroup string, rf *remoteFlags) erro
 		// Remote mode: no local DB, no collector to probe, kill, or spawn —
 		// every read/write goes over HTTP to the collector at rc.baseURL.
 		st := store.NewRemote(rc.baseURL, rc.token)
-		return tui.Run(ctx, st, lockGroup, tui.ServerModeRemote,
+		return tui.Run(ctx, st, lockGroup, view, tui.ServerModeRemote,
 			tui.RemoteInfo{Enabled: true, SSHTarget: rc.sshTarget})
 	}
 
@@ -1195,7 +1197,7 @@ func runTUI(ctx context.Context, _ bool, lockGroup string, rf *remoteFlags) erro
 	}
 	defer d.Close()
 
-	err = tui.Run(ctx, store.NewLocal(d), lockGroup, srvMode, tui.RemoteInfo{})
+	err = tui.Run(ctx, store.NewLocal(d), lockGroup, view, srvMode, tui.RemoteInfo{})
 	if errors.Is(err, tui.ErrRestart) {
 		// Bring the collector (and the claude PTYs it hosts) back from the
 		// current binary. One that can re-exec itself (`ccdash server`, the

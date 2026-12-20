@@ -586,6 +586,11 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 		Line            int      `json:"line"`
 		Heading         string   `json:"heading"`
 		Target          string   `json:"target"`
+		View            string   `json:"view"`
+		Name            string   `json:"name"`
+		AddProjects     []string `json:"add_projects"`
+		RemoveProjects  []string `json:"remove_projects"`
+		Rest            *bool    `json:"rest"`
 	}
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &args); err != nil {
@@ -665,13 +670,19 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 		}
 		v, err = s.mySessions(ctx, args.SinceLast)
 	case "overview":
-		v, err = s.overview(ctx, args.Host)
+		v, err = s.overview(ctx, args.Host, args.View)
+	case "list_views":
+		v, err = s.listViews(ctx)
+	case "set_view":
+		v, err = s.setView(ctx, viewEdit{args.View, args.Name, args.Color, args.AddProjects, args.RemoveProjects, args.Rest})
+	case "remove_view":
+		v, err = s.removeView(ctx, args.View)
 	case "list_hosts":
 		v, err = s.listHosts(ctx)
 	case "list_projects":
-		v, err = s.listProjects(ctx, args.Host)
+		v, err = s.listProjects(ctx, args.Host, args.View)
 	case "list_sessions":
-		v, err = s.listSessions(ctx, args.Host, args.Project, args.Query, args.RunningOnly, args.AttentionOnly, args.GridOnly, args.IncludeArchived, args.Limit)
+		v, err = s.listSessions(ctx, args.Host, args.View, args.Project, args.Query, args.RunningOnly, args.AttentionOnly, args.GridOnly, args.IncludeArchived, args.Limit)
 	case "get_session":
 		v, err = s.getSession(ctx, args.Session, args.Host, args.Messages)
 	default:
@@ -798,13 +809,16 @@ func noteHosts(out map[string]any, offline []string, errs map[string]string) {
 	}
 }
 
-func (s *Server) overview(ctx context.Context, hostArg string) (any, error) {
+func (s *Server) overview(ctx context.Context, hostArg, view string) (any, error) {
 	hs, offline, err := s.hostsFor(ctx, hostArg)
 	if err != nil {
 		return nil, err
 	}
 	ls, errs, err := s.sessionsOn(ctx, hs, false)
 	if err != nil {
+		return nil, err
+	}
+	if ls, err = s.inView(ctx, view, ls); err != nil {
 		return nil, err
 	}
 	var needs, unseen []sessionRow
@@ -925,8 +939,12 @@ type projectRow struct {
 	sessCwd      string // the newest listed session's cwd, for an older collector
 }
 
-func (s *Server) listProjects(ctx context.Context, hostArg string) (any, error) {
+func (s *Server) listProjects(ctx context.Context, hostArg, view string) (any, error) {
 	hs, offline, err := s.hostsFor(ctx, hostArg)
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.viewFilter(ctx, view, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -941,7 +959,11 @@ func (s *Server) listProjects(ctx context.Context, hostArg string) (any, error) 
 			errs[hostLabel(h)] = h.explain(err).Error()
 			continue
 		}
-		out = append(out, rows...)
+		for _, r := range rows {
+			if f.project(r.Name) {
+				out = append(out, r)
+			}
+		}
 	}
 	if out == nil {
 		out = []projectRow{}
@@ -1015,13 +1037,16 @@ func (s *Server) projectsOn(ctx context.Context, h host) ([]projectRow, error) {
 	return out, nil
 }
 
-func (s *Server) listSessions(ctx context.Context, hostArg, project, query string, runningOnly, attentionOnly, gridOnly, archived bool, limit int) (any, error) {
+func (s *Server) listSessions(ctx context.Context, hostArg, view, project, query string, runningOnly, attentionOnly, gridOnly, archived bool, limit int) (any, error) {
 	hs, offline, err := s.hostsFor(ctx, hostArg)
 	if err != nil {
 		return nil, err
 	}
 	ls, errs, err := s.sessionsOn(ctx, hs, archived)
 	if err != nil {
+		return nil, err
+	}
+	if ls, err = s.inView(ctx, view, ls); err != nil {
 		return nil, err
 	}
 	sort.SliceStable(ls, func(i, j int) bool { return ls[i].x.LastSeen.After(ls[j].x.LastSeen) })
