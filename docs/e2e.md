@@ -142,7 +142,7 @@ Layers: **C** collector + DB (hooks, API), **M** `ccdash mcp`, **H** hub + tunne
 | P1-1 | two machines on one hub: peer access, `list_sessions` covers both hosts | `TestFlowMultiHost` | ✓ | ✓ | ✓ | – | – | |
 | P1-2 | AskUserQuestion answered from the screen card | web: question card | ✓ | | ✓ | ✓ | – | |
 | P1-3 | tasks: MCP ↔ portal | web: task list | ✓ | | ✓ | ✓ | – | |
-| P1-4 | scheduled restart when idle; hosted sessions resume | web: restart bar (scheduled and cancelled, never run: the collector is shared) | ✓ | | ✓ | ✓ | – | |
+| P1-4 | scheduled restart when idle; hosted sessions resume | web: restart mark (scheduled, opened and cancelled, never run: the collector is shared); restart now — the cut session goes on once, a lost dialog needs you, `claude -p` helpers aren't reopened (`restart_test.go`) | ✓ | | ✓ | ✓ | – | |
 | P1-5 | login expired → banner → sign in again | `TestFlowLogin`, web: login bar | ✓ | | ✓ | ✓ | – | |
 | P1-6 | image / file upload from the chat reaches claude | – | | | | | | |
 | P1-7 | roles: global / project orchestrator routing | – | | | | | | |
@@ -210,7 +210,7 @@ status line, pin / watch later, titles, projects, children pane, file pane,
 terminal, an outside sender's bubble) and `host.spec.ts` (new-session dialog with model / effort, devices,
 settings, common note, outside senders, tasks, usage, restart, update, login); `helpers.ts` has
 `start()` and friends. Two of them stop short on purpose: the restart spec keeps a
-session busy so the scheduled restart never fires, and cancels it from the bar;
+session busy so the scheduled restart never fires, and cancels it from the mark;
 the update spec makes the page's device list say a release is out (whether one
 is depends on GitHub) and closes the dialog without updating.
 

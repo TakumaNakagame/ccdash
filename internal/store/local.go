@@ -320,6 +320,10 @@ func (l *Local) ScheduleRestart(ctx context.Context, by string, timeout time.Dur
 	return st, err
 }
 
+func (l *Local) RestartNow(ctx context.Context) error {
+	return l.callCollector(ctx, http.MethodPost, "/api/restart", map[string]string{"when": model.RestartNow}, nil)
+}
+
 func (l *Local) CancelRestart(ctx context.Context) (model.RestartState, error) {
 	var st model.RestartState
 	err := l.callCollector(ctx, http.MethodDelete, "/api/restart", nil, &st)

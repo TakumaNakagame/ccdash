@@ -877,10 +877,12 @@
    },
    "e2e": {
     "core": [
-     "TestFlowRestartResumes"
+     "TestFlowRestartResumes",
+     "TestFlowRestartNowContinues",
+     "TestFlowRestartLeavesHelpersAlone"
     ],
     "web": [
-     "a restart scheduled for when idle shows its bar and is cancelled from it"
+     "a scheduled restart is a small mark that opens what it waits for"
     ],
     "mcp": [
      "TestFlowScheduleRestartViaMCP"

@@ -1549,7 +1549,7 @@ async function devicePage(opts = {}) {
     h("div", { class: "row" },
       h("h1", { class: "grow" }, single ? name : T("セッション")),
       one ? h("button", { class: "btn icon", title: T("この端末の Claude Code にログインし直す"), onclick: () => loginDialog(one), "aria-label": T("この端末の Claude Code にログインし直す") }, icon("key")) : null,
-      one ? h("button", { class: "btn icon", title: T("この端末の ccdash collector を再起動（ホスト中のセッションは自動で再開）"), onclick: () => restartCollector(one, last), "aria-label": T("collector を再起動") }, icon("restart")) : null,
+      one ? h("button", { class: "btn icon", title: T("この端末の ccdash collector を再起動（ホスト中のセッションは自動で再開）"), onclick: () => restartCollector(one), "aria-label": T("collector を再起動") }, icon("restart")) : null,
       h("button", { class: "btn", title: T("スキル・コマンドを新しいセッションで実行（TUI の S）"),
         onclick: () => {
           const hid = one || lastHost();
@@ -1779,112 +1779,164 @@ function lastHost() {
 // claudes it hosts are stopped and resumed by the new process; the tunnel
 // drops for a few seconds meanwhile. The default is to schedule it
 // ({"when":"idle"}): the collector waits until none of them is busy, and
-// the restart bar warns everyone meanwhile.
-async function restartCollector(id, last) {
-  const hosted = (last?.ptys || []).filter((p) => p.alive && !p.key.startsWith("pid-")).length;
-  const fresh = (last?.ptys || []).filter((p) => p.alive && p.key.startsWith("pid-")).length;
+// the header's small mark says so meanwhile (pollRestartMark). Right now is
+// the other choice, after a list of what it cuts off (restartNowDialog).
+async function restartCollector(id) {
   // A collector older than scheduled restarts has no GET /api/restart (and
   // would take {"when":"idle"} as "now"): offer only the immediate one.
   const rs = await dev(id).get("/api/restart").catch(() => null);
-  if (rs?.pending) return restartPendingDialog(id, rs);
+  if (!rs) return restartNowDialog(id, null);
+  if (rs.pending) return restartPendingDialog(id, rs);
   dialog((body, close) => {
-    const run = (btn, fn) => btn.addEventListener("click", async () => {
-      btn.disabled = true;
-      try { await fn(); close(); } catch (e) { toast(e.message); btn.disabled = false; }
-    });
-    const now = h("button", { class: "btn danger", type: "button" }, T("今すぐ再起動"));
-    run(now, async () => {
-      const r = await dev(id).post("/api/restart", {});
-      toast(T("再起動しています… {0} 件を再開します", r?.resuming ?? hosted), 6000);
-    });
-    const later = rs ? h("button", { class: "btn primary", type: "button" }, T("作業が終わったら再起動")) : null;
-    if (later) run(later, async () => {
-      const r = await dev(id).post("/api/restart", { when: "idle", by: "portal" });
-      const n = r?.waiting?.length || 0;
-      toast(n ? T("再起動を予約しました。作業中の {0} 件が終わり次第、再起動します", n) : T("再起動を予約しました。まもなく再起動します"), 6000);
-      setTimeout(pollRestartBar, RESTART_BAR_LAG);
+    const later = h("button", { class: "btn primary", type: "button" }, T("作業が終わったら再起動"));
+    later.addEventListener("click", async () => {
+      later.disabled = true;
+      try {
+        const r = await dev(id).post("/api/restart", { when: "idle", by: "portal" });
+        const n = r?.waiting?.length || 0;
+        close();
+        toast(n ? T("再起動を予約しました。作業中の {0} 件が終わり次第、再起動します", n) : T("再起動を予約しました。まもなく再起動します"), 6000);
+        setTimeout(pollRestartMark, RESTART_MARK_LAG);
+      } catch (e) { toast(e.message); later.disabled = false; }
     });
     body.append(h("h1", {}, T("この端末の ccdash を再起動しますか？")),
-      h("div", { class: "muted small" },
-        T("ホスト中のセッション {0} 件はいったん止まり、再起動後に claude --resume で自動的に再開します。", hosted) +
-        (fresh ? T("まだ最初のメッセージ前の {0} 件は再開されません。", fresh) : "") +
-        T("数秒〜数十秒、この端末に接続できなくなります。")),
-      rs ? h("ul", { class: "small restart-choices" },
-        h("li", {}, h("b", {}, T("作業が終わったら再起動")), T("：作業中・承認や質問の待ち・バックグラウンド待ちのセッションが無くなってから再起動します。途中で切れる作業はありません。待っている間は画面上部に予告が出ます（2 時間で終わらなければ取りやめ）。")),
-        h("li", {}, h("b", {}, T("今すぐ再起動")), T("：応答中の内容は中断されます。")))
-        : h("div", { class: "muted small" }, T("この端末の ccdash は古いため「作業が終わったら再起動」は使えません。応答中の内容は中断されます。")),
+      h("div", { class: "muted small" }, restartResumes(rs) + T("数秒〜数十秒、この端末に接続できなくなります。")),
+      h("ul", { class: "small restart-choices" },
+        h("li", {}, h("b", {}, T("作業が終わったら再起動")), T("：作業の途中のセッションが無くなってから再起動します。途中で切れる作業はありません（2 時間で終わらなければ取りやめ）。")),
+        h("li", {}, h("b", {}, T("今すぐ再起動")), T("：途中で切れるセッションを確かめてから再起動します。"))),
       h("div", { class: "actions" },
-        h("button", { class: "btn", value: "cancel", formnovalidate: true }, T("やめる")), now, later));
+        h("button", { class: "btn", value: "cancel", formnovalidate: true }, T("やめる")),
+        h("button", { class: "btn danger", type: "button", onclick: () => { close(); restartNowDialog(id, rs, () => restartCollector(id)); } }, T("今すぐ再起動…")), later));
   });
 }
+
+const restartResumes = (rs) => T("ホスト中のセッション {0} 件はいったん止まり、自動で再開されます。", rs.hosted) +
+  (rs.archived ? T("アーカイブ済みで待機中の {0} 件は再開しません（開けば再開できます）。", rs.archived) : "") +
+  (rs.unregistered ? T("まだ最初のメッセージ前の {0} 件は再開されません。", rs.unregistered) : "");
+
+// restartRows: the sessions a restart waits for or cuts off; each leads to
+// its chat, so the operator can finish or answer it.
+function restartRows(id, rows, close) {
+  return h("div", { class: "restart-rows" }, ...rows.map((b) => h("a", { href: `#/d/${id}/s/${encodeURIComponent(b.session_id)}`, onclick: close },
+    h("b", {}, (b.num ? sref({ num: b.num }, id) : "") || (b.session_id || "").slice(0, 8)), h("span", { class: "grow" }, b.title || ""), h("span", { class: "muted small" }, tr(b.why)))));
+}
+const restartWork = (rows) => (rows || []).filter((b) => b.kind !== "ask");
+const restartAsk = (rows) => (rows || []).filter((b) => b.kind === "ask");
 
 // restartPendingDialog: the device already has a restart scheduled.
 function restartPendingDialog(id, rs) {
   dialog((body, close) => {
-    const cancel = h("button", { class: "btn primary", type: "button" }, T("予約を取り消す"));
+    const cancel = h("button", { class: "btn", type: "button" }, T("予約を取り消す"));
     cancel.addEventListener("click", async () => {
       cancel.disabled = true;
-      try { await dev(id).del("/api/restart"); close(); toast(T("再起動の予約を取り消しました")); restartBarDrop(id); }
+      try { await dev(id).del("/api/restart"); close(); toast(T("再起動の予約を取り消しました")); restartMarkDrop(id); }
       catch (e) { toast(e.message); cancel.disabled = false; }
     });
-    body.append(h("h1", {}, T("再起動を予約中です")),
-      restartWaitText(id, rs, close),
-      h("div", { class: "actions" }, h("button", { class: "btn", value: "cancel", formnovalidate: true }, T("閉じる")), cancel));
+    const work = restartWork(rs.waiting), ask = restartAsk(rs.waiting);
+    const until = rs.deadline ? new Date(rs.deadline).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    body.append(h("h1", {}, T("{0} の ccdash は再起動待ちです", deviceCache.get(id)?.name || T("この端末"))),
+      h("div", { class: "muted small" }, work.length + ask.length ? T("次のセッションが終わると再起動します。{0} までに終わらなければ取りやめます。", until) : T("まもなく再起動します。")),
+      work.length ? h("h2", {}, T("作業中 {0}", work.length)) : null, work.length ? restartRows(id, work, close) : null,
+      ask.length ? h("h2", {}, T("答えを待っている {0}", ask.length)) : null, ask.length ? restartRows(id, ask, close) : null,
+      h("div", { class: "actions" }, cancel,
+        h("button", { class: "btn danger", type: "button", onclick: () => { close(); restartNowDialog(id, rs, () => restartPendingDialog(id, rs)); } }, T("今すぐ再起動…")),
+        h("button", { class: "btn primary", value: "cancel", formnovalidate: true }, T("閉じる"))));
   });
 }
 
-// ---- restart bar ----
-// A device whose collector has a restart scheduled (POST /api/restart
-// {"when":"idle"}) gets a warning under the header on every page: its
-// hosted sessions will be stopped and resumed once none of them is busy.
-// The hub carries the state per device (/api/devices → restart).
-// restartWaitText: each session the restart waits for links to its chat,
-// so the operator can go and finish (or answer) it. onNav runs on a click
-// (a dialog closes itself).
-function restartWaitText(id, rs, onNav) {
-  const w = rs.waiting || [];
-  const tail = T("ホスト中の {0} 件はいったん止まり、自動で再開されます。", rs.hosted);
-  if (!w.length) return h("div", { class: "muted small" }, T("まもなく再起動します。") + tail);
-  const links = w.map((b) => {
-    const ref = (b.num ? sref({ num: b.num }, id) : "") || (b.session_id || "").slice(0, 8);
-    return h("a", { class: "rn-wait", href: `#/d/${id}/s/${encodeURIComponent(b.session_id)}`,
-      title: b.title || "", onclick: () => onNav?.() },
-      h("b", {}, ref), " ", tr(b.why), b.title ? h("span", { class: "rn-wait-title" }, " — " + b.title) : null);
+// restartNowDialog asks once more, naming what is cut off. rs.busy is there
+// on a collector that tells those sessions to go on (restart.go); an older
+// one only resumes them. back reopens the dialog it came from.
+async function restartNowDialog(id, rs, back) {
+  if (rs) rs = await dev(id).get("/api/restart").catch(() => rs); // as of now
+  dialog((body, close) => {
+    const now = h("button", { class: "btn danger solid", type: "button" }, T("今すぐ再起動"));
+    now.addEventListener("click", async () => {
+      now.disabled = true;
+      try {
+        const r = await dev(id).post("/api/restart", {});
+        close();
+        toast(T("再起動しています… {0} 件を再開します", r?.resuming ?? 0), 6000);
+        restartMarkDrop(id);
+      } catch (e) { toast(e.message); now.disabled = false; }
+    });
+    const knows = Array.isArray(rs?.busy);
+    const work = restartWork(knows ? rs.busy : rs?.waiting), ask = restartAsk(knows ? rs.busy : []);
+    body.append(h("h1", {}, work.length + ask.length ? T("作業の途中でも、今すぐ再起動しますか？") : T("今すぐ再起動しますか？")),
+      !knows ? h("p", { class: "muted small" }, T("この端末の ccdash は古いため、途中で切れたセッションに続きは頼まれません。応答中の内容は中断されます。")) : null,
+      work.length ? h("h2", {}, knows ? T("途中で切れる {0} 件: 再開して、続きを自動で頼みます", work.length) : T("途中で切れる {0} 件", work.length)) : null,
+      work.length ? restartRows(id, work, close) : null,
+      ask.length ? h("h2", {}, T("確認の画面が消える {0} 件: 再開して、要対応にします", ask.length)) : null,
+      ask.length ? restartRows(id, ask, close) : null,
+      knows ? h("div", { class: "muted small" }, T("ほかの {0} 件は、待機中のまま再開します。", Math.max(0, rs.hosted - work.length - ask.length))) : null,
+      h("div", { class: "actions" },
+        h("button", { class: "btn", value: "cancel", formnovalidate: true, onclick: () => { if (back) setTimeout(back, 0); } }, back ? T("戻る") : T("やめる")), now));
   });
-  return h("div", { class: "muted small" },
-    T("作業中のセッションが終わり次第、再起動します。{0}待っているセッション（{1} 件）:", tail, w.length),
-    h("div", { class: "rn-waits" }, ...links));
 }
 
-// The hub refreshes a device's state every few seconds (its watch poll),
-// so right after a schedule / cancel the bar trusts what it just did.
-const RESTART_BAR_LAG = 4500;
-const restartBarHold = new Map(); // device id → until (ms): hide its note
-function restartBarDrop(id) {
-  restartBarHold.set(id, Date.now() + RESTART_BAR_LAG + 5000);
-  pollRestartBar();
+// ---- restart mark ----
+// A device with a restart scheduled, or one that has just restarted, is a
+// small mark in the header: how many sessions it waits for, then what the
+// restart did. Pressing it opens the list. The hub carries the state per
+// device (/api/devices → restart). A finished restart shows for ten
+// minutes, or — when a session did not come back — until it is opened.
+const RESTART_MARK_LAG = 4500; // the hub's copy lags its watch poll
+const RESTART_RESULT_MS = 10 * 60000;
+const restartMarkHold = new Map(); // device id → until (ms): hide its schedule
+const restartSeenKey = "ccdash.restartSeen";
+function restartMarkDrop(id) {
+  restartMarkHold.set(id, Date.now() + RESTART_MARK_LAG + 5000);
+  pollRestartMark();
+}
+const restartSeen = () => { try { return JSON.parse(localStorage.getItem(restartSeenKey) || "{}") || {}; } catch { return {}; } };
+function restartNews(d) {
+  const r = d.restart?.result;
+  if (!r?.done || restartSeen()[d.id] === r.at) return null;
+  if (r.failed?.length) return r;
+  return Date.now() - new Date(r.at) < RESTART_RESULT_MS && (r.continued?.length || r.asked?.length) ? r : null;
 }
 
-async function pollRestartBar() {
+function restartResultDialog(d, r) {
+  try { localStorage.setItem(restartSeenKey, JSON.stringify({ ...restartSeen(), [d.id]: r.at })); } catch {}
+  pollRestartMark();
+  dialog((body, close) => {
+    const part = (title, rows) => rows?.length ? [h("h2", {}, title), restartRows(d.id, rows, close)] : [];
+    body.append(h("h1", {}, T("{0} の ccdash は再起動しました", d.name || d.id)),
+      h("div", { class: "muted small" }, T("{0} 件を再開しました。", r.resumed)),
+      ...part(T("続きを頼んだ {0} 件", r.continued?.length), r.continued),
+      ...part(T("確認の画面が消えた {0} 件", r.asked?.length), r.asked),
+      ...part(T("再開できなかった {0} 件", r.failed?.length), r.failed),
+      h("div", { class: "actions" }, h("button", { class: "btn primary" }, T("閉じる"))));
+  });
+}
+
+async function pollRestartMark() {
   let ds;
   try { ds = await api("/api/devices"); } catch { return; }
   paintLoginBar(ds);
-  const bar = $("#restartbar");
-  const pend = ds.filter((d) => d.restart?.pending && !(restartBarHold.get(d.id) > Date.now()));
-  bar.hidden = !pend.length;
-  bar.replaceChildren(...pend.map((d) => {
-    const cancel = h("button", { class: "btn", type: "button" }, T("取り消す"));
-    cancel.addEventListener("click", async () => {
-      cancel.disabled = true;
-      try { await dev(d.id).del("/api/restart"); toast(T("再起動の予約を取り消しました")); restartBarDrop(d.id); }
-      catch (e) { toast(e.message); cancel.disabled = false; }
-    });
-    return h("div", { class: "restart-note", role: "status" }, icon("restart"),
-      h("div", { class: "grow" },
-        h("div", { class: "rn-title" }, (ds.length > 1 ? d.name + T(" の ") : "") + T("ccdash を再起動予約中")),
-        restartWaitText(d.id, d.restart)),
-      cancel);
-  }));
+  const mark = $("#restartmark");
+  const pend = ds.filter((d) => d.restart?.pending && !(restartMarkHold.get(d.id) > Date.now()));
+  const news = ds.map((d) => [d, restartNews(d)]).filter(([, r]) => r);
+  mark.hidden = !pend.length && !news.length;
+  if (mark.hidden) return;
+  const waits = pend.reduce((n, d) => n + (d.restart.waiting || []).length, 0);
+  const failed = news.reduce((n, [, r]) => n + (r.failed || []).length, 0);
+  const [word, n] = pend.length ? [T("再起動待ち"), waits] : [T("再起動しました"), failed];
+  const tail = pend.length ? (n ? " " + n : "") : n ? " · " + T("失敗 {0}", n) : "";
+  const label = word + tail + ": " + (pend.length ? pend : news.map(([d]) => d)).map((d) => d.name).join(", ");
+  mark.title = label;
+  mark.setAttribute("aria-label", label);
+  mark.classList.toggle("bad", !pend.length && failed > 0);
+  mark.replaceChildren(icon("restart"), h("span", { class: "hide-sm" }, word), tail);
+  mark.onclick = () => {
+    if (!pend.length) return restartResultDialog(...news[0]);
+    const open = (d) => dev(d.id).get("/api/restart").then((rs) => rs.pending ? restartPendingDialog(d.id, rs) : pollRestartMark()).catch((e) => toast(e.message));
+    if (pend.length === 1) return open(pend[0]);
+    dialog((body, close) => body.append(h("h1", {}, T("再起動待ちの端末")),
+      h("div", { class: "view-list" }, ...pend.map((d) => h("button", { type: "button", class: "view-row", onclick: () => { close(); open(d); } },
+        h("span", { class: "grow" }, d.name), h("span", { class: "muted small" }, T("待ち {0}", (d.restart.waiting || []).length))))),
+      h("div", { class: "actions" }, h("button", { class: "btn primary" }, T("閉じる")))));
+  };
 }
 
 // ---- login bar / sign-in (docs/decisions/0010-relogin.md) ----
@@ -1966,7 +2018,7 @@ async function loginDialog(id, name) {
   const done = (f) => {
     finished = true;
     loginBarHold.set(id, Date.now() + 10000);
-    setTimeout(pollRestartBar, 500);
+    setTimeout(pollRestartMark, 500);
     const refs = (xs) => (xs || []).join(" ");
     step.replaceChildren(
       h("div", { class: "login-ok" }, icon("check"), " ", f.account ? T("{0} でログインしました", f.account) : T("ログインしました")),
@@ -2582,6 +2634,7 @@ function newSession(id, preset = {}) {
         const r = await dev(id).get(`/hub/dirs?path=${encodeURIComponent(p)}`);
         if (path.value !== r.path) skillList = null;
         path.value = r.path;
+        homeNote.hidden = !!agent.value || !info?.home || r.path !== info.home;
         dirs.replaceChildren(
           h("div", { onclick: () => load(r.parent) }, "../"),
           ...r.dirs.map((d) => h("div", { onclick: () => load(r.path.replace(/\/$/, "") + "/" + d) }, d + "/")));
@@ -2613,6 +2666,7 @@ function newSession(id, preset = {}) {
         role.querySelector(`option[value="${ROLE_PROJECT_ORCH}"]`)?.remove();
         paintDefaults();
       } }, T("入れない")));
+    const homeNote = h("p", { class: "attach-off small", hidden: true }, T("ホームフォルダで始めると、再開や ccdash の再起動のたびに「Trust this folder?」の確認が出ます（Claude Code がホームの信頼を保存しないため）。別のフォルダをおすすめします。"));
     const start = async (e) => {
       e.preventDefault();
       let first = prompt.value.trim();
@@ -2635,6 +2689,7 @@ function newSession(id, preset = {}) {
       hostRow, attachOff,
       projectNote,
       h("div", { class: "row" }, path, h("button", { type: "button", class: "btn", onclick: () => load(path.value) }, T("移動"))),
+      homeNote,
       dirs,
       h("div", { class: "col" }, prompt, skillBox, h("div", { class: "row start-opts" }, agent, mode, model, effort, role), agentNote, roleNote),
       h("div", { class: "actions" },
@@ -8174,8 +8229,8 @@ function installListFold() {
   const badgeTick = () => Promise.all([loadViews(), api("/api/board").then((b) => updateBadge(b)).catch(() => {})]);
   badgeTick();
   setInterval(badgeTick, 15000);
-  pollRestartBar();
-  setInterval(pollRestartBar, 5000);
+  pollRestartMark();
+  setInterval(pollRestartMark, 5000);
   // Installable as an app (PWA); the worker caches nothing.
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   // A tapped notification asks an open window to show its session.
@@ -8185,7 +8240,7 @@ function installListFold() {
     if (u.origin === location.origin && u.pathname === "/" && u.hash) location.hash = u.hash; // keeps the View in the URL
     else location.href = e.data.url;
   });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkUpdate(); badgeTick(); pollRestartBar(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkUpdate(); badgeTick(); pollRestartMark(); } });
   window.addEventListener("hashchange", () => { noteHash(); navigate(); });
   for (const sp of document.querySelectorAll("[data-icon]")) sp.replaceWith(icon(sp.dataset.icon));
   installSheet();

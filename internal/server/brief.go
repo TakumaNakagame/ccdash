@@ -101,6 +101,9 @@ func (s *Server) handleAPIStartInfo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if project == "" {
+		dir = s.plainStartDir()
+	}
 	agents := []string{"claude"}
 	var models []codex.Model
 	if codex.Present() {
@@ -111,7 +114,7 @@ func (s *Server) handleAPIStartInfo(w http.ResponseWriter, r *http.Request) {
 		// What its Codex offers (its own list for the signed-in account);
 		// none until Codex has run here once.
 		"codex_models": models,
-		"dir": dir,
+		"dir":          dir,
 		// Which agents POST /pty/start takes here; an older collector
 		// names none and would start claude whatever was asked.
 		"agents": agents,

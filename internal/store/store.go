@@ -92,6 +92,9 @@ type Started struct {
 	Orchestrated bool     `json:"orchestrated,omitempty"`
 	Notes        []string `json:"notes,omitempty"`
 	Cwd          string   `json:"cwd,omitempty"`
+	// Home: it started in the machine's home directory, where Claude Code
+	// asks the folder-trust question again at every resume.
+	Home bool `json:"home,omitempty"`
 }
 
 // StartInfo is what a collector can fill in for a start that names no
@@ -275,6 +278,10 @@ type Store interface {
 	RestartStatus(ctx context.Context) (model.RestartState, error)
 	ScheduleRestart(ctx context.Context, by string, timeout time.Duration) (model.RestartState, error)
 	CancelRestart(ctx context.Context) (model.RestartState, error)
+	// RestartNow restarts the collector at once, cutting off what is mid-work
+	// (those sessions are told to go on). For `ccdash restart --now`, where a
+	// person has seen the list; nothing in ccdash mcp may call it.
+	RestartNow(ctx context.Context) error
 	// LoginStatus is the machine's Claude Code login (GET /api/login):
 	// whether it stopped working and which sessions stopped on it.
 	LoginStatus(ctx context.Context) (model.LoginState, error)

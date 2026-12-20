@@ -63,6 +63,9 @@ type ptyEntry struct {
 	// The lost-connection nudge keeps off a session typed into just now
 	// (connlost.go).
 	typedAt atomic.Int64
+	// hooked: its claude has run a hook, so it is past its start (the
+	// folder-trust question comes before any).
+	hooked atomic.Bool
 
 	// connected is true while a raw (fullscreen) stream is active. Only one
 	// raw client at a time; screen viewers are unlimited.

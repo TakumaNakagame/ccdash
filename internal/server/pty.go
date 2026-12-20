@@ -243,6 +243,9 @@ func (s *Server) handlePTYStart(w http.ResponseWriter, r *http.Request) {
 		}
 		out["orchestrated"], out["notes"], out["cwd"] = true, notes, req.Cwd
 	}
+	if isHome(req.Cwd) {
+		out["home"] = true
+	}
 	_ = json.NewEncoder(w).Encode(out)
 }
 
@@ -635,12 +638,12 @@ func (s *Server) aliasPTYByTag(tag int, sessionID, agent string) {
 	}
 	s.ptyMu.Lock()
 	defer s.ptyMu.Unlock()
-	if _, ok := s.ptyMap[sessionID]; ok {
-		return
-	}
 	for _, e := range s.ptyMap {
 		if e.tag == tag && e.agent == agent {
-			s.ptyMap[sessionID] = e
+			e.hooked.Store(true)
+			if _, ok := s.ptyMap[sessionID]; !ok {
+				s.ptyMap[sessionID] = e
+			}
 			return
 		}
 	}

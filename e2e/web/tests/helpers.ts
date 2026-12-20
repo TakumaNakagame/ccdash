@@ -42,7 +42,11 @@ export async function start(request: APIRequestContext, prompt: string, extra: R
 }
 
 export async function row(request: APIRequestContext, sid: string): Promise<Row | undefined> {
-  const rows: Row[] = await (await request.get(api("/api/sessions"))).json();
+  // The specs share one collector, whose rate limit many of them at once can
+  // reach: no answer this time, the caller polls.
+  const r = await request.get(api("/api/sessions"));
+  if (r.status() === 429) return undefined;
+  const rows: Row[] = await r.json();
   return rows.find((r) => r.session_id === sid);
 }
 

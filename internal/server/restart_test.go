@@ -85,6 +85,7 @@ func TestPTYRestart(t *testing.T) {
 // TestResumeRoundTrip: /shutdown?resume=1 saves the hosted sessions, and
 // the next start resumes them once; a stale file is ignored.
 func TestResumeRoundTrip(t *testing.T) {
+	fastResume(t)
 	calls := fakeClaude(t)
 	s, d, tok := newTestServer(t)
 	t.Cleanup(s.closeAllPTYs)

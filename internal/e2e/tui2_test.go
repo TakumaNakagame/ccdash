@@ -232,7 +232,7 @@ func (p *tuiProc) openRestartWindow(want string) {
 }
 
 // TUI-12 (restart): Restart ccdash → When idle with a busy hosted session
-// schedules the restart (the band names what it waits for); Cancel
+// schedules the restart (a word in the header; the window names what it waits for); Cancel
 // schedule drops it; Restart now restarts this stack's collector, which
 // resumes the hosted session, and the TUI comes back by itself.
 func TestTUIRestart(t *testing.T) {
@@ -244,7 +244,7 @@ func TestTUIRestart(t *testing.T) {
 	tui := s.openTUI()
 	tui.openRestartWindow("When idle")
 	tui.press("w")
-	tui.see("ccdash restart scheduled", fmt.Sprintf("waiting for #%d Working", r.Num)) // the reason translated (i18n.Reason)
+	tui.see("restart: 1 waiting")
 	var st struct {
 		Pending bool `json:"pending"`
 	}
@@ -253,10 +253,11 @@ func TestTUIRestart(t *testing.T) {
 		t.Fatalf("GET /api/restart: not pending after When idle")
 	}
 	tui.openRestartWindow("Cancel schedule")
+	tui.see(fmt.Sprintf("#%d Working", r.Num), "cut off mid-work") // the reason translated (i18n.Reason)
 	tui.press("x")
 	tui.see("scheduled restart cancelled")
-	eventually(t, 10*time.Second, "band gone", func() bool {
-		return !strings.Contains(tui.screen(), "ccdash restart scheduled")
+	eventually(t, 10*time.Second, "mark gone", func() bool {
+		return !strings.Contains(tui.screen(), "restart: 1 waiting")
 	})
 	s.getJSON("/api/restart", &st)
 	if st.Pending {
@@ -306,7 +307,7 @@ func TestTUIRestart(t *testing.T) {
 	// live pane mirrors the resumed claude, now at its prompt (❯) — the old
 	// one was mid-turn and never drew it.
 	tui.see("tui busy one", "help", "❯")
-	if strings.Contains(tui.screen(), "ccdash restart scheduled") {
+	if strings.Contains(tui.screen(), "restart: 1 waiting") {
 		t.Errorf("restart band after the restart")
 	}
 }

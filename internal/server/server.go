@@ -75,6 +75,7 @@ type Server struct {
 	restartSched  *restartSchedule
 	restartLast   string
 	restartLastAt time.Time
+	restartResult *model.RestartResult // what the restart that started this collector did
 	// OnListening, when set, runs once every listener is bound (`ccdash
 	// server` records its PID then — not before, or a server that loses
 	// the port would overwrite the record of the one that has it).
@@ -715,6 +716,14 @@ func (s *Server) ensureSessionAt(r *http.Request, p *hookPayload, status model.S
 	}
 	agent := hookAgent(r)
 	pid, _ := strconv.Atoi(headerVal(r, "X-Ccdash-Wrapper-Pid"))
+	entrypoint := headerVal(r, "X-Ccdash-Entrypoint")
+	if model.Headless(entrypoint) {
+		// A `claude -p` a hosted session ran: it inherited that session's
+		// tag but has no terminal. Keyed to the PTY it would pass for a
+		// session running there — be resumed by a restart, and typed into
+		// or stopped in its parent's place.
+		pid = 0
+	}
 	if pid >= ptyTagBase {
 		// A claude we spawned in a PTY: key that PTY by its session ID
 		// right away so the TUI can mirror it without waiting for
@@ -733,7 +742,7 @@ func (s *Server) ensureSessionAt(r *http.Request, p *hookPayload, status model.S
 		TmuxSession:    headerVal(r, "X-Ccdash-Tmux-Session"),
 		TranscriptPath: p.TranscriptPath,
 		Model:          p.Model,
-		Entrypoint:     headerVal(r, "X-Ccdash-Entrypoint"),
+		Entrypoint:     entrypoint,
 		Status:         status,
 	}
 	if model.Headless(sess.Entrypoint) {

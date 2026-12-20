@@ -2,8 +2,8 @@ package server
 
 // Scheduled restarts: POST /api/restart {"when":"idle"} doesn't stop
 // anything yet. The collector checks every restartCheckEvery whether any
-// hosted claude is busy — working, holding an approval or a dialog on its
-// screen, or declared waiting on something in the background — and once
+// hosted claude is busy (restartBusy) — working, holding an approval or a
+// question, or declared waiting on something in the background — and once
 // none has been for restartQuiet it restarts the way POST /api/restart
 // always has (save, re-exec, resume each session). Nobody's turn is cut
 // off; people get a warning meanwhile (GET /api/restart, carried by the
@@ -14,9 +14,12 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/TakumaNakagame/ccdash/internal/discovery"
 	"github.com/TakumaNakagame/ccdash/internal/model"
 )
 
@@ -30,6 +33,7 @@ const (
 	restartDefaultTimeout = 2 * time.Hour
 	restartMaxTimeout     = 24 * time.Hour
 	restartLastKeep       = 30 * time.Minute // how long "cancelled" / "expired" is reported
+	restartResultKeep     = 24 * time.Hour   // how long what a restart did is reported
 )
 
 // restartReq is the body of POST /api/restart.
@@ -124,8 +128,7 @@ func (s *Server) restartWaitLoop(ctx context.Context) {
 			s.cancelScheduledRestart("expired")
 			return
 		}
-		busy, _, _ := s.restartBlockers(ctx)
-		if len(busy) > 0 {
+		if len(s.planRestart(ctx).busy) > 0 {
 			clearSince = time.Time{}
 			continue
 		}
@@ -153,53 +156,116 @@ func (s *Server) restartWaitLoop(ctx context.Context) {
 	}
 }
 
-// restartBlockers lists the hosted sessions a restart would cut off, and
-// counts the hosted sessions (resumed afterwards) and the hosted claudes
-// with no session yet (dropped: nothing to resume, no conversation yet).
-func (s *Server) restartBlockers(ctx context.Context) (busy []model.RestartBlocker, hosted, unregistered int) {
+// hostedRow is one hosted claude and the session it holds.
+type hostedRow struct {
+	e *ptyEntry
+	x model.Session
+}
+
+// hostedRows lists the live PTYs that hold a known session, one session
+// each: a PTY can have been keyed by more than one id (/clear starts a new
+// one), and only the one used last is what runs in it.
+func (s *Server) hostedRows(ctx context.Context) (rows []hostedRow, unregistered int) {
 	s.ptyMu.Lock()
-	named := map[*ptyEntry]string{}
+	ids := map[*ptyEntry][]string{}
 	for k, e := range s.ptyMap {
-		if !strings.HasPrefix(k, "pid-") && e.sess.Alive() {
-			named[e] = k
+		if !e.sess.Alive() {
+			continue
 		}
-	}
-	for k, e := range s.ptyMap {
-		if strings.HasPrefix(k, "pid-") && e.sess.Alive() && named[e] == "" {
-			unregistered++
+		if strings.HasPrefix(k, "pid-") {
+			if _, ok := ids[e]; !ok {
+				ids[e] = nil
+			}
+		} else {
+			ids[e] = append(ids[e], k)
 		}
 	}
 	s.ptyMu.Unlock()
-	hosted = len(named)
-	for e, sid := range named {
-		x, ok, err := s.db.GetSession(ctx, sid)
-		if err != nil || !ok {
+	for e, sids := range ids {
+		if len(sids) == 0 {
+			unregistered++
 			continue
 		}
-		why := ""
-		switch {
-		case x.Status == model.StatusActive:
-			why = "作業中"
-		case x.PendingCount > 0:
-			why = "承認待ち"
-		case x.Wait == model.WaitBackground:
-			why = model.WaitLabel(x.Wait)
-			if x.WaitNote != "" {
-				why += ": " + x.WaitNote
-			}
-		default:
-			// A question / menu / permission prompt on screen: the
-			// transcript doesn't keep it, so --resume would lose it.
-			why = screenReason(e)
-			if why == "" && promptUnsure(e) {
-				why = "入力待ちの画面か確かめられない"
+		best := hostedRow{e: e}
+		for _, sid := range sids {
+			x, ok, err := s.db.GetSession(ctx, sid)
+			if err == nil && ok && (best.x.SessionID == "" || x.LastActivity.After(best.x.LastActivity)) {
+				best.x = x
 			}
 		}
-		if why != "" {
-			busy = append(busy, model.RestartBlocker{SessionID: sid, Num: x.Num, Title: x.DisplayTitle(), Why: why})
+		if best.x.SessionID != "" {
+			rows = append(rows, best)
 		}
 	}
-	return busy, hosted, unregistered
+	sort.Slice(rows, func(i, j int) bool { return rows[i].x.Num < rows[j].x.Num })
+	return rows, unregistered
+}
+
+// restartBusy says what a restart would do to a hosted session: kind work
+// (its turn, or what it waits for in the background, is cut off), ask (it
+// shows the operator a question --resume won't bring back), or "" — idle,
+// waiting for the operator's next prompt, stopped by them (Esc), or not
+// even up yet: a claude that has not got past its start (the folder-trust
+// question) since ccdash launched it has no work to lose.
+func restartBusy(e *ptyEntry, x model.Session) (kind, why string) {
+	screen := screenReason(e)
+	if !e.hooked.Load() && x.Status != model.StatusActive && !x.LastActivity.After(e.started) && (screen != "" || promptUnsure(e)) {
+		return "", ""
+	}
+	switch {
+	case x.PendingCount > 0:
+		return model.RestartKindAsk, "承認待ち"
+	case screen != "":
+		return model.RestartKindAsk, screen
+	case x.Attention == model.AttentionNeedsYou && x.Status == model.StatusActive:
+		return model.RestartKindAsk, x.AttentionReason
+	case x.Status == model.StatusActive:
+		if discovery.Interrupted(x.TranscriptPath) {
+			return "", "" // Esc fires no Stop hook
+		}
+		return model.RestartKindWork, "作業中"
+	case x.Wait == model.WaitBackground:
+		why = model.WaitLabel(x.Wait)
+		if x.WaitNote != "" {
+			why += ": " + x.WaitNote
+		}
+		return model.RestartKindWork, why
+	case promptUnsure(e):
+		return model.RestartKindAsk, "入力待ちの画面か確かめられない"
+	}
+	return "", ""
+}
+
+// restartPlan is what a restart now would do: the sessions to resume (with
+// what it cuts off), how many archived ones it lets end, and how many
+// claudes have no session to resume.
+type restartPlan struct {
+	resume       []resumeEntry
+	busy         []model.RestartBlocker
+	archived     int
+	unregistered int
+}
+
+func (s *Server) planRestart(ctx context.Context) restartPlan {
+	rows, unreg := s.hostedRows(ctx)
+	p := restartPlan{unregistered: unreg}
+	for _, r := range rows {
+		kind, why := restartBusy(r.e, r.x)
+		if r.x.Archived && kind == "" {
+			p.archived++ // put away and idle: opening it resumes it
+			continue
+		}
+		if kind != "" {
+			p.busy = append(p.busy, model.RestartBlocker{SessionID: r.x.SessionID, Num: r.x.Num, Title: r.x.DisplayTitle(), Why: why, Kind: kind})
+		}
+		if r.x.Cwd == "" {
+			continue // --resume would start in the collector's directory and refuse
+		}
+		c, rw := r.e.size()
+		p.resume = append(p.resume, resumeEntry{SessionID: r.x.SessionID, Cwd: r.x.Cwd, Cols: c, Rows: rw,
+			Cut: kind, Num: r.x.Num, Title: r.x.DisplayTitle(), Why: why})
+	}
+	return p
 }
 
 // restartState is what GET /api/restart reports.
@@ -212,11 +278,17 @@ func (s *Server) restartState(ctx context.Context) model.RestartState {
 	if s.restartLast != "" && time.Since(s.restartLastAt) < restartLastKeep {
 		st.Last, st.LastAt = s.restartLast, s.restartLastAt
 	}
+	if r := s.restartResult; r != nil && time.Since(r.At) < restartResultKeep {
+		c := *r
+		c.Continued, c.Asked, c.Failed = slices.Clone(r.Continued), slices.Clone(r.Asked), slices.Clone(r.Failed)
+		st.Result = &c
+	}
 	s.restartMu.Unlock()
-	busy, hosted, unreg := s.restartBlockers(ctx)
-	st.Hosted, st.Unregistered = hosted, unreg
+	p := s.planRestart(ctx)
+	st.Hosted, st.Unregistered, st.Archived = len(p.resume), p.unregistered, p.archived
+	st.Busy = append([]model.RestartBlocker{}, p.busy...)
 	if st.Pending {
-		st.Waiting = append(st.Waiting, busy...)
+		st.Waiting = append(st.Waiting, p.busy...)
 	}
 	return st
 }
