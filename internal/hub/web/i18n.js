@@ -539,6 +539,7 @@ const EN = {
   "↑ 古い履歴を読み込む": "↑ Load older history",
   "claude を起動しました。メッセージを送って始めましょう。": "claude has started. Send a message to begin.",
   "まだメッセージがありません。": "No messages yet.",
+  "会話を取得できませんでした（{0}）。自動でやり直しています。": "Couldn't load the conversation ({0}). Retrying.",
   "実行中: ": "Running: ",
   "Claude が選択を待っています。先に上のカードで回答するか、キャンセルしてください": "Claude is waiting for a choice. Answer the card above or cancel it first",
   "この端末は attach が OFF のためファイルを送れません": "Attach is OFF on this device, so files can't be sent",

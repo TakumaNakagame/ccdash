@@ -46,6 +46,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -272,6 +273,9 @@ func (f *fake) step(l string) {
 		time.Sleep(thinkTime)
 		name, in, _ := strings.Cut(rest, " ")
 		f.mcp(name, rawJSON(in))
+	case "@screenshot":
+		kb, _ := strconv.Atoi(rest)
+		f.screenshot(kb)
 	case "@statusline":
 		f.statusLine(rawJSON(rest))
 	case "@sleep":
@@ -291,6 +295,22 @@ func (f *fake) say(text string) {
 		"usage":   map[string]any{"input_tokens": 10, "output_tokens": len(text)},
 	}, nil)
 	f.printf("● %s\r\n", text)
+}
+
+// screenshot is the operator sending a picture of about kb KB mid-session:
+// the prompt holding it, the injected note on where it came from, and Claude
+// Code's own record of the request, which repeats the picture. Either line
+// alone can be larger than the part of the transcript a viewer reads.
+func (f *fake) screenshot(kb int) {
+	content := []any{
+		map[string]any{"type": "text", "text": "[Image #1] see the screenshot"},
+		map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": strings.Repeat("A", kb<<10)}},
+	}
+	f.entry("user", map[string]any{"role": "user", "content": content}, nil)
+	f.entry("user", map[string]any{"role": "user", "content": []any{
+		map[string]any{"type": "text", "text": "[Image: source: /tmp/shot.png]"}}}, map[string]any{"isMeta": true})
+	f.writeLine(map[string]any{"type": "api-request-blob", "sessionId": f.sid,
+		"message": map[string]any{"role": "user", "content": content}})
 }
 
 func (f *fake) tool(name string, in json.RawMessage, needsPermission bool) {
@@ -539,6 +559,10 @@ func (f *fake) entry(kind string, msg map[string]any, extra map[string]any) {
 		e[k] = v
 	}
 	f.lastUUID = u
+	f.writeLine(e)
+}
+
+func (f *fake) writeLine(e map[string]any) {
 	b, _ := json.Marshal(e)
 	fh, err := os.OpenFile(f.transcript, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {

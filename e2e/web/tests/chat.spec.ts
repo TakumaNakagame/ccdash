@@ -44,6 +44,45 @@ test("a conversation whose first read fails is read again", async ({ page, reque
   expect(failed).toBeGreaterThan(1);
 });
 
+test("a large screenshot doesn't leave the chat empty while claude works", async ({ page, request }) => {
+  // The prompt line and Claude Code's record of it are each larger than the
+  // tail the chat reads.
+  const { sid } = await start(request, "look at this\n@screenshot 450\n@sleep 15s");
+  await expect.poll(async () => {
+    const r = await request.get(api(`/api/sessions/${sid}/transcript?mode=stat`));
+    return r.ok() ? (await r.json()).size : 0;
+  }, { timeout: 20_000 }).toBeGreaterThan(900 << 10);
+  await page.goto(chatURL(sid));
+  const chat = page.locator(".chat-wrap");
+  await expect(chat.getByText("see the screenshot")).toBeVisible();
+  await expect(chat.locator(".working-line")).toBeVisible();
+  await expect(chat.getByText("まだメッセージがありません。")).toHaveCount(0);
+});
+
+test("an older collector's window with nothing to show is widened", async ({ page, request }) => {
+  const { sid } = await start(request, "old tail\n@say still here");
+  await idle(request, sid);
+  // What a collector before v1.9.0 answered: only Claude Code's own records.
+  const rec = Buffer.from('{"type":"api-request-blob"}\n').toString("base64");
+  await page.route(/\/transcript\?mode=stat/, (route) => route.fulfill({ json: { mtime: "2026-12-20T00:00:00Z", size: 600_000 } }));
+  await page.route(/\/transcript\?mode=tail/, (route) => route.fulfill({ json: { mtime: "2026-12-20T00:00:00Z", size: 600_000, data: rec } }));
+  await page.goto(chatURL(sid));
+  await expect(page.locator(".chat-wrap").getByText("still here", { exact: true })).toBeVisible();
+});
+
+test("a failed read of the conversation is not shown as an empty chat", async ({ page, request }) => {
+  const { sid } = await start(request, "unreadable\n@say readable again");
+  await idle(request, sid);
+  await page.route(/\/transcript\?mode=/, (route) => route.fulfill({ status: 502, body: "device offline" }));
+  await page.goto(chatURL(sid));
+  const chat = page.locator(".chat-wrap");
+  await expect(chat.getByText("会話を取得できませんでした")).toBeVisible();
+  await expect(chat.getByText("まだメッセージがありません。")).toHaveCount(0);
+  await page.unroute(/\/transcript\?mode=/);
+  await expect(chat.getByText("readable again", { exact: true })).toBeVisible();
+  await expect(chat.getByText("会話を取得できませんでした")).toHaveCount(0);
+});
+
 test("the status line shows what claude's statusLine reported", async ({ page, request }) => {
   const { sid } = await start(request, "status line\n@statusline {\"cost\":{\"total_cost_usd\":1.25},\"rate_limits\":{\"five_hour\":{\"used_percentage\":42}}}\n@say status sent");
   // The collector keeps the latest status per session ({data, at}; nothing

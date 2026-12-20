@@ -7,7 +7,6 @@ package transcript
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"os"
 	"strings"
 	"time"
@@ -78,13 +77,8 @@ func ReadAll(path string) ([]byte, error) {
 	return codex.Convert(data), nil
 }
 
-// rolloutFactor: a Codex rollout holds each message about twice plus token
-// counts and instructions, so a tail of it reads this many times the budget
-// to end up with about as much conversation.
-const rolloutFactor = 4
-
-// LoadTail reads at most the trailing `budget` bytes from a transcript and
-// parses only the messages it can find there. This is the fast path for
+// LoadTail reads about the trailing `budget` bytes of conversation from a
+// transcript (see ReadTail) and parses the messages there. This is the fast path for
 // live-tailing pane updates when the file is huge — we don't need a 30 MB
 // JSONL fully parsed just to show the last few exchanges.
 func LoadTail(path string, budget int64) ([]Message, error) {
@@ -93,65 +87,6 @@ func LoadTail(path string, budget int64) ([]Message, error) {
 		return nil, err
 	}
 	return ParseBytes(data), nil
-}
-
-// TailBytes reads the trailing `budget` bytes of the transcript at path
-// along with its current mtime/size, and drops the leading line if the read
-// started mid-file — that line may be the tail end of a record split across
-// the seek boundary, and feeding half a JSON object into the parser would
-// just silently produce nothing useful anyway.
-//
-// This is the shared primitive behind both LoadTail (used directly by the
-// local Store) and the server's transcript API (GET
-// /api/sessions/{id}/transcript?mode=tail), so a remote TUI sees exactly the
-// same trimming behavior as the local one: the caller only needs to run the
-// returned bytes through ParseBytes.
-//
-// A Codex rollout comes back converted to the same shape, cut to budget;
-// mtime and size stay the file's own (clients compare them to see changes).
-func TailBytes(path string, budget int64) (data []byte, mtime time.Time, size int64, err error) {
-	if budget <= 0 {
-		budget = 256 * 1024
-	}
-	want, rollout := budget, codex.IsRollout(path)
-	if rollout {
-		budget *= rolloutFactor
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, time.Time{}, 0, err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, time.Time{}, 0, err
-	}
-	var startOffset int64
-	if fi.Size() > budget {
-		startOffset = fi.Size() - budget
-	}
-	if _, err := f.Seek(startOffset, io.SeekStart); err != nil {
-		return nil, time.Time{}, 0, err
-	}
-	raw, err := io.ReadAll(f)
-	if err != nil {
-		return nil, fi.ModTime(), fi.Size(), err
-	}
-	if startOffset > 0 {
-		if i := bytes.IndexByte(raw, '\n'); i >= 0 {
-			raw = raw[i+1:]
-		} else {
-			raw = nil
-		}
-	}
-	if rollout {
-		raw = codex.Convert(raw)
-		if over := int64(len(raw)) - want; over > 0 {
-			raw = raw[over:]
-			raw = raw[bytes.IndexByte(raw, '\n')+1:]
-		}
-	}
-	return raw, fi.ModTime(), fi.Size(), nil
 }
 
 // LastLines returns the last n non-empty lines of a JSONL blob (each with

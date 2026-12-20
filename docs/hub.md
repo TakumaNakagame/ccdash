@@ -117,7 +117,7 @@ tokens at start (each ≥ 32 characters, e.g. `openssl rand -hex 32`):
 | `/api/active` | `[card]` — running (active / idle) or needs-you sessions |
 | `/api/devices` | `[{id, name, created_at, last_seen, hostname, version, online, since, remote}]` |
 | `/api/d/{id}/api/sessions` | the device's `[session]` (`?archived=1` for archived ones) |
-| `/api/d/{id}/api/sessions/{sid}/transcript` | `{mtime, size, data}` — `data` is base64 of the transcript JSONL tail; `mode=tail` (default, `bytes=` ≤ 1 MiB, `lines=N` for the last N records) or `mode=stat` |
+| `/api/d/{id}/api/sessions/{sid}/transcript` | `{mtime, size, data}` — `data` is base64 of the transcript's last conversation entries (JSONL; Claude Code's own records are left out, and the tail is longer than `bytes` when that much holds nothing that was said; `whole: true` = there is nothing older); `mode=tail` (default, `bytes=` ≤ 1 MiB, `lines=N` for the last N records) or `mode=stat` |
 
 A card is `{device_id, device_name, session}`; a session has `session_id`,
 `num`, `title` / `gen_title` / `custom_title`, `cwd`, `repo`, `branch`,

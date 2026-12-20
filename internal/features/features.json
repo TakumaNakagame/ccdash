@@ -136,7 +136,9 @@
      "TestFlowTypeIntoSession"
     ],
     "web": [
-     "text sent from the chat composer reaches claude"
+     "text sent from the chat composer reaches claude",
+     "a large screenshot doesn't leave the chat empty while claude works",
+     "a failed read of the conversation is not shown as an empty chat"
     ],
     "tui": [
      "TestTUIListAndTranscript"
