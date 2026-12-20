@@ -6,6 +6,7 @@ package discovery
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -537,4 +538,39 @@ func ConnLostAt(path string) time.Time {
 		return time.Time{}
 	}
 	return tailTimes(path, info).connLost
+}
+
+// Interrupted reports whether the newest message of the transcript is the
+// operator stopping the turn (Esc): Claude Code then writes "[Request
+// interrupted by user…]" and fires no Stop hook, so the row still says
+// active.
+func Interrupted(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	off := max(fi.Size()-256<<10, 0)
+	b, err := io.ReadAll(io.NewSectionReader(f, off, fi.Size()-off))
+	if err != nil {
+		return false
+	}
+	lines := bytes.Split(b, []byte("\n"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		var e struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(lines[i], &e) != nil || e.Type != "user" && e.Type != "assistant" {
+			continue
+		}
+		return e.Type == "user" && bytes.Contains(e.Message.Content, []byte("[Request interrupted by user"))
+	}
+	return false
 }

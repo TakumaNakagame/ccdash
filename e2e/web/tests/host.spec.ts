@@ -111,26 +111,56 @@ test("usage figures render for the device", async ({ page, request }) => {
   await expect(card).toContainText("tok");
 });
 
-test("a restart scheduled for when idle shows its bar and is cancelled from it", async ({ page, request }) => {
+test("a scheduled restart is a small mark that opens what it waits for", async ({ page, request }) => {
   // A session busy for the whole test holds the restart back, so the shared
   // collector (every spec's) never actually restarts.
   const { sid } = await start(request, "keeps the collector busy\n@sleep 50s\n@say done");
   await expect.poll(async () => (await row(request, sid))?.status).toBe("active");
+  const pending = async () => (await (await request.get(api("/api/restart"))).json())?.pending ?? false;
   try {
     await page.goto(`/#/d/${dev}`);
     await page.getByTitle("この端末の ccdash collector を再起動（ホスト中のセッションは自動で再開）").click();
     const dlg = page.locator("#dlg");
     await expect(dlg.getByRole("heading", { name: "この端末の ccdash を再起動しますか？" })).toBeVisible();
     await dlg.getByRole("button", { name: "作業が終わったら再起動" }).click();
-    await expect.poll(async () => (await (await request.get(api("/api/restart"))).json())?.pending ?? false).toBe(true);
-    const bar = page.locator("#restartbar");
-    await expect(bar).toContainText("ccdash を再起動予約中");
-    await bar.getByRole("button", { name: "取り消す" }).click();
-    await expect.poll(async () => (await (await request.get(api("/api/restart"))).json())?.pending ?? false).toBe(false);
-    await expect(bar).toBeHidden();
+    await expect.poll(pending).toBe(true);
+    const mark = page.locator("#restartmark");
+    await expect(mark).toContainText(/再起動待ち \d+/);
+    await mark.click();
+    await expect(dlg.getByRole("heading", { name: "ccdash は再起動待ちです" })).toBeVisible();
+    await expect(dlg.locator(`.restart-rows a[href$="/s/${sid}"]`)).toContainText("作業中");
+    // Right now asks once more, naming what is cut off — and goes back.
+    await dlg.getByRole("button", { name: "今すぐ再起動…" }).click();
+    await expect(dlg.getByRole("heading", { name: "作業の途中でも、今すぐ再起動しますか？" })).toBeVisible();
+    await expect(dlg.locator(`.restart-rows a[href$="/s/${sid}"]`)).toBeVisible();
+    await expect(dlg).toContainText("続きを自動で頼みます");
+    await dlg.getByRole("button", { name: "戻る" }).click();
+    await dlg.getByRole("button", { name: "予約を取り消す" }).click();
+    await expect.poll(pending).toBe(false);
+    await expect(mark).toBeHidden();
   } finally {
     await request.delete(api("/api/restart"));
   }
+});
+
+test("what a restart did is in the mark until it is looked at", async ({ page, request }) => {
+  const at = new Date().toISOString();
+  await page.route("**/api/devices", async (route) => {
+    const r = await route.fetch();
+    const ds = await r.json();
+    ds[0].restart = { pending: false, waiting: [], busy: [], hosted: 2, result: { at, done: true, resumed: 1,
+      continued: [{ session_id: "s-went-on", num: 7, title: "went on", why: "作業中", kind: "work" }],
+      failed: [{ session_id: "s-lost", num: 8, title: "lost one", why: "フォルダがありません" }] } };
+    await route.fulfill({ json: ds });
+  });
+  await page.goto("/#/");
+  const mark = page.locator("#restartmark");
+  await expect(mark).toContainText("失敗 1");
+  await mark.click();
+  await expect(page.locator("#dlg")).toContainText("続きを頼んだ 1 件");
+  await expect(page.locator("#dlg")).toContainText("フォルダがありません");
+  await page.locator("#dlg").getByRole("button", { name: "閉じる" }).click();
+  await expect(mark).toBeHidden();
 });
 
 test("the update chip opens the update dialog without installing", async ({ page, request }) => {

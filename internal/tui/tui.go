@@ -374,8 +374,10 @@ type model struct {
 	restartRequested bool
 	// restartState is the collector's scheduled restart (GET /api/restart),
 	// polled every restartPollEvery; restartPolledAt is the last poll.
-	restartState    mdl.RestartState
-	restartPolledAt time.Time
+	restartState      mdl.RestartState
+	restartPolledAt   time.Time
+	restartSeen       time.Time // the restart result the operator has looked at
+	restartShowResult bool
 	// helpOpen shows the `?` key list (help.go).
 	helpOpen   bool
 	helpScroll int
@@ -3319,7 +3321,7 @@ func (m *model) renderHeader() string {
 	if m.usageToday != nil && m.usageToday.Messages > 0 {
 		attPart += subtitleStyle.Render(i18n.Tf("今日 $%.2f", m.usageToday.Cost)) + "  "
 	}
-	right := subtitleStyle.Render(fmt.Sprintf("sessions: %d  ", len(m.sessions))) + attPart +
+	right := m.restartMark() + subtitleStyle.Render(fmt.Sprintf("sessions: %d  ", len(m.sessions))) + attPart +
 		pendingPart +
 		subtitleStyle.Render("  "+m.lastTick.Format("15:04:05"))
 	switch m.serverMode {
@@ -3393,9 +3395,6 @@ func (m *model) renderHeader() string {
 		count = 1
 	}
 	rule := subtitleStyle.Render(strings.Repeat("─", count))
-	if band := m.restartBand(); band != "" {
-		return lipgloss.JoinVertical(lipgloss.Left, bar, rule, band)
-	}
 	return lipgloss.JoinVertical(lipgloss.Left, bar, rule)
 }
 

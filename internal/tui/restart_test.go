@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -25,6 +26,7 @@ func TestRestartConfirm(t *testing.T) {
 	}
 	m.ptyAlive = map[string]bool{"live1": true}
 	m.approvals = []mdl.Approval{{Status: mdl.ApprovalPending}}
+	m.restartState.Busy = []mdl.RestartBlocker{{SessionID: "live1", Title: "fix the login bug", Why: "作業中", Kind: mdl.RestartKindWork}}
 
 	m.pane = paneSettings
 	for i, s := range settings.AllSpecs() {
@@ -255,8 +257,8 @@ func TestModalKeyboardNav(t *testing.T) {
 }
 
 // TestScheduledRestartUI: a collector that can restart itself gets "When
-// idle" first (w schedules, without quitting); a pending schedule shows a
-// band under the header and the window offers to cancel it.
+// idle" first (w schedules, without quitting); a pending schedule is a
+// word in the header and the window offers to cancel it.
 func TestScheduledRestartUI(t *testing.T) {
 	m := newModel(context.Background(), nil, RemoteInfo{})
 	m.width, m.height = 160, 40
@@ -271,13 +273,13 @@ func TestScheduledRestartUI(t *testing.T) {
 		t.Fatalf("w: confirm=%v requested=%v cmd=%v", m.restartConfirm, m.restartRequested, cmd != nil)
 	}
 
-	if strings.Contains(ansi.Strip(m.renderHeader()), "restart scheduled") {
-		t.Fatal("band without a schedule")
+	if strings.Contains(ansi.Strip(m.renderHeader()), "restart:") {
+		t.Fatal("mark without a schedule")
 	}
 	m.restartState = mdl.RestartState{Pending: true, CanRestart: true, Hosted: 3,
 		Waiting: []mdl.RestartBlocker{{SessionID: "s1", Num: 12, Why: "作業中"}}}
 	h := ansi.Strip(m.renderHeader())
-	if !strings.Contains(h, "restart scheduled") || !strings.Contains(h, "#12 作業中") || !strings.Contains(h, "3 hosted") {
+	if !strings.Contains(h, "restart: 1 waiting") || strings.Count(h, "\n") != 1 {
 		t.Fatalf("header:\n%s", h)
 	}
 	m.openRestartConfirm("")
@@ -292,5 +294,32 @@ func TestScheduledRestartUI(t *testing.T) {
 	m.openRestartConfirm("")
 	if _, cmd := m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"}); cmd == nil || m.restartConfirm {
 		t.Fatal("x should cancel the schedule")
+	}
+}
+
+// The window names what Restart now cuts off; a restart that lost a session
+// stays in the header until the window was opened.
+func TestRestartCutsAndResult(t *testing.T) {
+	m := newModel(context.Background(), nil, RemoteInfo{})
+	m.width, m.height = 160, 60
+	m.restartState = mdl.RestartState{CanRestart: true, Busy: []mdl.RestartBlocker{
+		{SessionID: "w", Num: 3, Title: "long job", Why: "作業中", Kind: mdl.RestartKindWork},
+		{SessionID: "q", Num: 4, Title: "which one", Why: "質問: Red?", Kind: mdl.RestartKindAsk}},
+		Result: &mdl.RestartResult{At: time.Now().Add(-time.Hour), Done: true, Resumed: 1,
+			Failed: []mdl.RestartBlocker{{SessionID: "l", Num: 9, Title: "lost", Why: "フォルダがありません"}}}}
+	if h := ansi.Strip(m.renderHeader()); !strings.Contains(h, "restarted: 1 failed") {
+		t.Fatalf("header:\n%s", h)
+	}
+	m.openRestartConfirm("")
+	box, _ := m.restartBox()
+	s := ansi.Strip(box)
+	for _, want := range []string{"1 cut off mid-work", "#3 作業中", "1 lose the question", "#4 質問: Red?", "did not come back", "#9 フォルダがありません"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("no %q in\n%s", want, s)
+		}
+	}
+	m.restartConfirm = false
+	if h := ansi.Strip(m.renderHeader()); strings.Contains(h, "restarted") {
+		t.Errorf("still in the header after a look:\n%s", h)
 	}
 }

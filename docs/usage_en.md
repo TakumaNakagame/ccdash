@@ -466,10 +466,9 @@ explains how to update by hand.
 **Restart ccdash** — the last row, in the **system** section at the bottom of the settings page next to the running version — stops the collector and relaunches ccdash with the
 same arguments, so a freshly installed binary (`go install`, `ccdash
 update`) takes effect — quitting the TUI alone leaves the old collector
-running. A confirmation window first lists what it breaks: live sessions
-hosted by ccdash are stopped mid-reply (resume them with `enter`), and
-pending approvals are released. Sessions started outside ccdash are not
-affected. In remote mode it only relaunches the local dashboard.
+running. A confirmation window first lists the sessions it cuts off. Sessions
+hosted by ccdash are stopped and then resumed by themselves (see "Restart
+now" below). Sessions started outside ccdash are not affected. In remote mode it only relaunches the local dashboard.
 
 ### Restart once the sessions are idle (scheduled)
 
@@ -480,14 +479,18 @@ of doing it now.
 - Every 2 s the collector looks for hosted sessions that are working, hold
   an approval, show a question / dialog on screen, or declared a background
   wait (`set_status` background). Once none has been busy for a moment it
-  restarts and resumes them all with `claude --resume`, so nothing is cut
-  off. Sessions waiting for an answer, an action or done reporting don't
-  hold it up: their text survives the resume.
-- Meanwhile everyone is warned: an orange band under the TUI header, a note
-  at the top of every portal page (and the Android app) — "ccdash を再起動予約中
-  (待ち: #12 作業中…)" — and a push from the hub.
-- Cancel it with **Cancel schedule** (Restart ccdash in the TUI), **取り消す**
-  on the portal's note, or `ccdash restart --cancel`.
+  restarts and resumes them with `claude --resume`, so nothing is cut off.
+- It doesn't wait for sessions waiting for an answer, an action or done
+  reporting (their text survives the resume), ones you stopped with Esc, or
+  fresh ones still on a startup question such as the folder trust.
+- An archived session that isn't working is neither waited for nor resumed
+  (open it to resume it).
+- Meanwhile a small mark, "restart: N waiting", sits at the top of the TUI,
+  the portal and the Android app; in the portal and the app, press it to see
+  what it waits for. The hub also sends a push.
+- Cancel it with **Cancel schedule** (Restart ccdash in the TUI), from the
+  portal's mark, or with `ccdash restart --cancel`.
+- Tired of waiting? The same window has **Restart now**.
 - It gives up after 2 h (`ccdash restart --timeout 30m`, at most 24 h)
   rather than force anything.
 - Input isn't blocked: a new prompt just pushes the restart back.
@@ -500,10 +503,29 @@ From a shell (`-r` drives a remote collector):
 ccdash restart            # schedule
 ccdash restart --status   # what it waits for
 ccdash restart --cancel   # cancel
+ccdash restart --now      # don't wait (lists what it cuts off, asks for a y)
 ```
 
 `ccdash update` points at it when an old collector is still running. The
-portal's device-page restart button offers 作業が終わったら再起動 / 今すぐ再起動.
+portal's device-page restart button offers both: once idle, or now.
+
+### Restart now
+
+Restarts even while sessions are working, after listing the ones it cuts off.
+
+- A session that was working, or had declared a background wait, is resumed
+  with one message: a restart cut you off, check whether your last action went
+  through, then go on. Claude carries on by itself.
+- A session showing an approval, a question or a dialog loses that screen. It
+  is resumed and marked as needing you, and is not told to go on.
+- Every other session is just resumed.
+- For 10 minutes afterwards the same spot says it restarted. If a session
+  could not be resumed it says how many failed, until you open the result;
+  that session is marked as needing you too.
+
+Only a person can do this: the MCP tool `schedule_restart` can schedule and
+cancel, requests with another machine's token are refused, and
+`ccdash restart --now` needs a `y` at a terminal, so scripts can't use it.
 - **Newest at bottom** — reverses the list so the most recent session
   is at the bottom (matching the transcript tail orientation).
 

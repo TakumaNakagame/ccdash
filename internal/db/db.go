@@ -262,6 +262,10 @@ func (d *DB) migrate() error {
 	if _, err := d.sql.Exec(`UPDATE sessions SET seen_at = CAST(strftime('%s','now') AS INTEGER) WHERE seen_at IS NULL`); err != nil {
 		return fmt.Errorf("migrate seen_at: %w", err)
 	}
+	// Archived rows ask for nothing (SetArchived; rows from before it).
+	if _, err := d.sql.Exec(`UPDATE sessions SET attention = '', attention_reason = '' WHERE archived = 1 AND COALESCE(attention,'') <> ''`); err != nil {
+		return fmt.Errorf("clear archived attention: %w", err)
+	}
 	if err := d.backfillNums(); err != nil {
 		return fmt.Errorf("backfill session numbers: %w", err)
 	}
@@ -843,7 +847,11 @@ func (d *DB) SetArchived(ctx context.Context, sessionID string, archived bool) e
 	if archived {
 		v = 1
 	}
-	_, err := d.sql.ExecContext(ctx, `UPDATE sessions SET archived = ?, auto_archived = 0 WHERE session_id = ?`, v, sessionID)
+	// Putting a session away answers whatever it asked for.
+	_, err := d.sql.ExecContext(ctx, `UPDATE sessions SET archived = ?1, auto_archived = 0,
+		attention = CASE WHEN ?1 = 1 THEN '' ELSE attention END,
+		attention_reason = CASE WHEN ?1 = 1 THEN '' ELSE attention_reason END
+		WHERE session_id = ?2`, v, sessionID)
 	return err
 }
 

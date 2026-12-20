@@ -1549,6 +1549,9 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 	if h.name != "" {
 		out["host"] = h.name
 	}
+	if started.Home {
+		out["home_note"] = "it runs in the home directory, where Claude Code asks the folder-trust question again every time the session is resumed (a ccdash restart included); start such sessions in a folder of their own"
+	}
 	// Which of the operator's notes went after the prompt.
 	notes := started.Notes
 	if notes == nil {

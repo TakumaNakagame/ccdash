@@ -70,7 +70,7 @@ func (s *Server) ignoreGate(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) ignoreHook(r *http.Request, id, cwd string) bool {
 	ctx := r.Context()
 	tag, _ := strconv.Atoi(headerVal(r, "X-Ccdash-Wrapper-Pid"))
-	if tag >= ptyTagBase {
+	if tag >= ptyTagBase && !model.Headless(headerVal(r, "X-Ccdash-Entrypoint")) {
 		return false // ccdash started it
 	}
 	if s.db.IsIgnored(ctx, id) {

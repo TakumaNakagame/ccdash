@@ -7,8 +7,8 @@ package tui
 // installed) binary. Where the collector can restart itself the window
 // offers "When idle" first: a scheduled restart (POST /api/restart
 // {"when":"idle"}) that waits until no hosted claude is busy. While one is
-// pending a band under the header warns (restartBand) and the window
-// offers to cancel it.
+// pending the header says so in a few words (restartMark) and the window
+// offers to cancel it. Restart now lists what it cuts off.
 
 import (
 	"errors"
@@ -117,6 +117,10 @@ func (m *model) restartButtons() []buttonSpec {
 func (m *model) openRestartConfirm(note string) {
 	m.restartNote = note
 	m.restartConfirm = true
+	m.restartShowResult = m.restartMark() != "" && !m.restartState.Pending
+	if r := m.restartState.Result; m.restartShowResult && r != nil {
+		m.restartSeen = r.At
+	}
 	m.modalFocus = 0
 	if m.restartState.Pending {
 		m.modalFocus = 2
@@ -167,33 +171,57 @@ func (m *model) handleKeyRestartConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 	return m, nil
 }
 
-// restartBand is the warning line under the header while a restart is
-// scheduled ("" otherwise).
-func (m *model) restartBand() string {
+// restartResultShown is how long a finished restart stays in the header; one
+// that lost a session stays until the Restart window was opened.
+const restartResultShown = 10 * time.Minute
+
+// restartMark is the header's small word on a scheduled restart (how many
+// sessions it waits for) or on the last one (what did not come back); ""
+// for neither. The Restart ccdash window has the list.
+func (m *model) restartMark() string {
 	rs := m.restartState
-	if !rs.Pending || m.width < 20 {
-		return ""
+	if rs.Pending {
+		return pendingStyle.Render(fmt.Sprintf("restart: %d waiting", len(rs.Waiting))) + "  "
 	}
-	var waits []string
-	for _, b := range rs.Waiting {
+	r := rs.Result
+	switch {
+	case r == nil || !r.Done || r.At.Equal(m.restartSeen):
+		return ""
+	case len(r.Failed) > 0:
+		return pendingStyle.Render(fmt.Sprintf("restarted: %d failed", len(r.Failed))) + "  "
+	case len(r.Continued)+len(r.Asked) > 0 && time.Since(r.At) < restartResultShown:
+		return subtitleStyle.Render("restarted") + "  "
+	}
+	return ""
+}
+
+// restartList draws sessions for the Restart window, at most five.
+func restartList(rows []mdl.RestartBlocker, width int) []string {
+	const maxShown = 5
+	var out []string
+	for i, b := range rows {
+		if i == maxShown {
+			out = append(out, subtitleStyle.Render(fmt.Sprintf("    …and %d more", len(rows)-maxShown)))
+			break
+		}
 		ref := shortID(b.SessionID)
 		if b.Num > 0 {
 			ref = fmt.Sprintf("#%d", b.Num)
 		}
-		waits = append(waits, ref+" "+i18n.Reason(b.Why))
+		out = append(out, "    - "+runewidth.Truncate(ref+" "+i18n.Reason(b.Why)+"  "+b.Title, width, "…"))
 	}
-	msg := "⟳ ccdash restart scheduled"
-	if len(waits) > 0 {
-		msg += " — waiting for " + strings.Join(waits, " · ")
-	} else {
-		msg += " — nothing busy, restarting now"
-	}
-	msg += fmt.Sprintf(" — then %d hosted session(s) stop and resume", rs.Hosted)
-	msg += "  [, → Restart ccdash: cancel]"
-	return restartBandStyle.Render(runewidth.FillRight(runewidth.Truncate(msg, m.width, "…"), m.width))
+	return out
 }
 
-var restartBandStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("16")).Background(lipgloss.Color("214"))
+func restartKind(rows []mdl.RestartBlocker, kind string) []mdl.RestartBlocker {
+	var out []mdl.RestartBlocker
+	for _, b := range rows {
+		if b.Kind == kind {
+			out = append(out, b)
+		}
+	}
+	return out
+}
 
 // restartBox renders the confirmation window and its clickable buttons
 // (box-relative).
@@ -219,23 +247,25 @@ func (m *model) restartBox() (string, []modalButton) {
 	if m.restartNote != "" {
 		lines = append(lines, statusActive.Render(m.restartNote), "")
 	}
+	if r := m.restartState.Result; m.restartShowResult && r != nil {
+		lines = append(lines, wrap(fmt.Sprintf("The last restart (%s) resumed %d session(s), told %d to go on.", r.At.Local().Format("15:04"), r.Resumed, len(r.Continued)))...)
+		if len(r.Failed) > 0 {
+			lines = append(lines, pendingStyle.Render(fmt.Sprintf("%d did not come back:", len(r.Failed))))
+			lines = append(lines, restartList(r.Failed, inner-6)...)
+		}
+		lines = append(lines, "")
+	}
 	if rs := m.restartState; rs.Pending {
 		lines = append(lines, pendingStyle.Render(fmt.Sprintf("A restart is scheduled (since %s, gives up at %s).", rs.Since.Local().Format("15:04"), rs.Deadline.Local().Format("15:04"))))
 		if len(rs.Waiting) == 0 {
 			lines = append(lines, bullet("Nothing is busy — it restarts in a moment.")...)
 		} else {
 			lines = append(lines, bullet("Waiting for:")...)
-			for _, b := range rs.Waiting {
-				ref := shortID(b.SessionID)
-				if b.Num > 0 {
-					ref = fmt.Sprintf("#%d", b.Num)
-				}
-				lines = append(lines, "    - "+runewidth.Truncate(ref+" "+i18n.Reason(b.Why)+"  "+b.Title, inner-6, "…"))
-			}
+			lines = append(lines, restartList(rs.Waiting, inner-6)...)
 		}
 		lines = append(lines, "")
 	} else if m.restartState.CanRestart {
-		lines = append(lines, wrap("When idle (recommended): waits until no hosted session is working, holding an approval or a question, or waiting on something in the background — then restarts the collector and resumes them all, so nothing is cut off. ccdash, the portal and the app warn meanwhile; it gives up after 2 h.")...)
+		lines = append(lines, wrap("When idle (recommended): waits until no hosted session is mid-work, then restarts the collector and resumes them, so nothing is cut off. It gives up after 2 h.")...)
 		lines = append(lines, "")
 		lines = append(lines, wrap("Restart now:")...)
 	}
@@ -244,19 +274,22 @@ func (m *model) restartBox() (string, []modalButton) {
 	} else {
 		lines = append(lines, wrap("Stops the ccdash collector and relaunches ccdash, so a newly installed binary takes effect.")...)
 		lines = append(lines, "", pendingStyle.Render("Before you restart:"))
-		live := m.liveSessionTitles()
-		if len(live) > 0 {
-			lines = append(lines, bullet(fmt.Sprintf("%d live session(s) hosted by ccdash will be stopped and resumed automatically (claude --resume). Any reply or tool call in progress is cut off midway:", len(live)))...)
-			const maxShown = 5
-			for i, t := range live {
-				if i == maxShown {
-					lines = append(lines, subtitleStyle.Render(fmt.Sprintf("    …and %d more", len(live)-maxShown)))
-					break
-				}
-				lines = append(lines, "    - "+runewidth.Truncate(t, inner-6, "…"))
-			}
+		work, ask := restartKind(m.restartState.Busy, mdl.RestartKindWork), restartKind(m.restartState.Busy, mdl.RestartKindAsk)
+		if n := len(m.liveSessionTitles()); n > 0 {
+			lines = append(lines, bullet(fmt.Sprintf("%d live session(s) hosted by ccdash will be stopped and resumed automatically (claude --resume).", n))...)
 		} else {
 			lines = append(lines, bullet("No live sessions are hosted by ccdash right now.")...)
+		}
+		if len(work) > 0 {
+			lines = append(lines, bullet(fmt.Sprintf("%d cut off mid-work; they are told to check where they were and go on:", len(work)))...)
+			lines = append(lines, restartList(work, inner-6)...)
+		}
+		if len(ask) > 0 {
+			lines = append(lines, bullet(fmt.Sprintf("%d lose the question they show you and are marked as needing you:", len(ask)))...)
+			lines = append(lines, restartList(ask, inner-6)...)
+		}
+		if n := m.restartState.Archived; n > 0 {
+			lines = append(lines, bullet(fmt.Sprintf("%d archived idle session(s) are not resumed; opening one resumes it.", n))...)
 		}
 		if n := m.pendingApprovalCount(); n > 0 {
 			lines = append(lines, bullet(fmt.Sprintf("%d pending approval(s) held by ccdash will be released.", n))...)

@@ -23,7 +23,14 @@
 //	@mcp <tool> <json args>     a ccdash MCP tool call
 //	@statusline <json>          run the statusLine command with this status
 //	@sleep <duration>           wait
+//	@headless <text>            run `claude -p <text>` as a child: its own session
+//	                            and hooks, this one's environment
 //	@exit                       end the process after this turn
+//
+// Esc during a @sleep stops the turn the way a person does: the transcript
+// gets "[Request interrupted by user]" and no Stop hook runs. With a file
+// named .untrusted in the directory it asks the folder-trust question before
+// anything else, and a directory with .broken makes it exit at once.
 //
 // A turn with no step answers "ok: <prompt>". Flags it understands:
 // --resume <id>, --model, --effort, --permission-mode, --disallowedTools=;
@@ -65,11 +72,12 @@ type fake struct {
 	lastUUID                                     string
 	mu                                           sync.Mutex
 	in                                           *input
-	exit                                         bool
+	exit, stopped                                bool
+	entrypoint                                   string
 }
 
 func main() {
-	f := &fake{pid: os.Getpid(), started: time.Now(), model: "claude-fake-1"}
+	f := &fake{pid: os.Getpid(), started: time.Now(), model: "claude-fake-1", entrypoint: "cli"}
 	var prompt string
 	resume := ""
 	args := os.Args[1:]
@@ -120,11 +128,25 @@ func main() {
 			defer term.Restore(int(os.Stdin.Fd()), st)
 		}
 	}
+	if _, err := os.Stat(".broken"); err == nil {
+		fmt.Println("no conversation found")
+		return
+	}
 	f.in = newInput(os.Stdin)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	go func() { <-sig; f.end("other"); os.Exit(0) }()
 
+	if _, err := os.Stat(".untrusted"); err == nil {
+		f.printf("\r\n Trust this folder?\r\n\r\n ❯ 1. Yes\r\n   2. No\r\n\r\n Enter to confirm · Esc to cancel\r\n")
+		for {
+			if k, ok := f.in.key(); !ok || k == "2" || k == "\x1b" {
+				return
+			} else if k == "1" || k == "\r" {
+				break
+			}
+		}
+	}
 	f.writeSession("idle")
 	source := "startup"
 	if resume != "" {
@@ -203,6 +225,23 @@ func printMode(args []string) int {
 		fmt.Println(string(b))
 		return 0
 	}
+	if os.Getenv("FAKECLAUDE_PRINT_HOOKS") != "" {
+		// A `claude -p` with a session and hooks, like the real one.
+		f := &fake{pid: os.Getpid(), started: time.Now(), model: "claude-fake-1", entrypoint: "sdk-cli", sid: newUUID()}
+		f.cwd, _ = os.Getwd()
+		home, _ := os.UserHomeDir()
+		f.claudeDir = filepath.Join(home, ".claude")
+		f.transcript = filepath.Join(f.claudeDir, "projects", regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(f.cwd, "-"), f.sid+".jsonl")
+		f.hook("SessionStart", map[string]any{"source": "startup", "model": f.model}, "")
+		f.hook("UserPromptSubmit", map[string]any{"prompt": prompt}, "")
+		f.entry("user", map[string]any{"role": "user", "content": prompt}, nil)
+		f.entry("assistant", map[string]any{"role": "assistant", "model": f.model, "id": "msg_" + randHex(8),
+			"content": []any{map[string]any{"type": "text", "text": "ok: " + firstLine(prompt)}}}, nil)
+		f.hook("Stop", map[string]any{"stop_hook_active": false}, "")
+		f.hook("SessionEnd", map[string]any{"reason": "other"}, "")
+		fmt.Println("session " + f.sid)
+		return 0
+	}
 	fmt.Println("ok: " + firstLine(prompt))
 	return 0
 }
@@ -247,6 +286,10 @@ func (f *fake) turn(text string) {
 		}
 		steps++
 		f.step(l)
+		if f.stopped {
+			f.stopped = false
+			return // Esc: no Stop hook, the row keeps saying active
+		}
 	}
 	if steps == 0 {
 		f.say("ok: " + firstLine(text))
@@ -280,7 +323,28 @@ func (f *fake) step(l string) {
 		f.statusLine(rawJSON(rest))
 	case "@sleep":
 		d, _ := time.ParseDuration(rest)
-		time.Sleep(d)
+		for end := time.After(d); ; {
+			select {
+			case <-end:
+				return
+			case m, ok := <-f.in.ch:
+				if !ok {
+					return
+				}
+				if strings.HasPrefix(m, "\x1b") {
+					f.stopped = true
+					f.entry("user", map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "[Request interrupted by user]"}}}, nil)
+					return
+				}
+				f.in.pushBack(m)
+			}
+		}
+	case "@headless":
+		cmd := exec.Command(os.Args[0], "-p", rest)
+		cmd.Env = append(os.Environ(), "FAKECLAUDE_PRINT_HOOKS=1")
+		cmd.Stdin = strings.NewReader("")
+		out, _ := cmd.CombinedOutput()
+		f.say("headless said: " + strings.TrimSpace(string(out)))
 	case "@exit":
 		f.exit = true
 	default:
@@ -552,7 +616,7 @@ func (f *fake) entry(kind string, msg map[string]any, extra map[string]any) {
 	e := map[string]any{
 		"type": kind, "uuid": u, "parentUuid": nilIfEmpty(f.lastUUID), "sessionId": f.sid,
 		"cwd": f.cwd, "timestamp": time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
-		"entrypoint": "cli", "userType": "external", "isSidechain": false, "version": "fake",
+		"entrypoint": f.entrypoint, "userType": "external", "isSidechain": false, "version": "fake",
 		"message": msg,
 	}
 	for k, v := range extra {
@@ -643,7 +707,7 @@ func (f *fake) hookDecision(event string, extra map[string]any, tool string) str
 			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			cmd := exec.CommandContext(ctx, "sh", "-c", h.Command)
 			cmd.Stdin = bytes.NewReader(body)
-			cmd.Env = append(os.Environ(), "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDE_PROJECT_DIR="+f.cwd)
+			cmd.Env = append(os.Environ(), "CLAUDE_CODE_ENTRYPOINT="+f.entrypoint, "CLAUDE_PROJECT_DIR="+f.cwd)
 			out, _ = cmd.Output()
 			cancel()
 		case "http":
@@ -772,6 +836,9 @@ func newInput(r io.Reader) *input {
 }
 
 func readEscape(br *bufio.Reader) string {
+	if br.Buffered() == 0 {
+		return "" // a lone Esc: a sequence arrives in one piece
+	}
 	var b strings.Builder
 	for i := 0; i < 8; i++ {
 		br2, err := br.Peek(1)

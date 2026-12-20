@@ -45,6 +45,8 @@ const setupErrMax = 600
 
 // prepareStart applies the three steps to req and returns it ready for
 // spawnPTY, or an HTTP status and error.
+// is the last resort for a start that names neither a directory nor a
+// project: plainStartDir.
 func (s *Server) prepareStart(ctx context.Context, req ptyStartReq) (ptyStartReq, int, error) {
 	if s.db == nil {
 		return req, 0, nil
@@ -63,6 +65,9 @@ func (s *Server) prepareStart(ctx context.Context, req ptyStartReq) (ptyStartReq
 	}
 	if req.Cwd == "" {
 		req.Cwd = dir
+	}
+	if req.Cwd == "" && project == "" {
+		req.Cwd = s.plainStartDir()
 	}
 	if !req.Plain {
 		common, err := s.db.BriefCommon(ctx)
@@ -251,3 +256,23 @@ func (t *tailWriter) Write(p []byte) (int, error) {
 }
 
 func (t *tailWriter) String() string { return t.buf.String() }
+
+// plainStartDir is where a session goes that names neither a directory nor
+// a project: the new_session_dir setting, "" while it isn't set. Never the
+// home directory by itself: Claude Code keeps no trust for it ("Yes lasts
+// for this session only"), so a session there stops at the folder-trust
+// question every time it is resumed.
+func (s *Server) plainStartDir() string {
+	dir := strings.TrimSpace(s.startDefaults().NewSessionDir)
+	if dir == "" {
+		return ""
+	}
+	home, _ := os.UserHomeDir()
+	return expandHome(dir, home)
+}
+
+// isHome reports whether dir is this machine's home directory.
+func isHome(dir string) bool {
+	home, err := os.UserHomeDir()
+	return err == nil && dir != "" && filepath.Clean(dir) == filepath.Clean(home)
+}

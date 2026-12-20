@@ -145,5 +145,10 @@ var en = map[string]string{
 	"space 入れる/外す · t 名前 · enter 保存 · esc やめる": "space in/out · t name · enter save · esc cancel",
 	"数字は要対応の件数（この collector の分）":               "The number is how many need you (on this collector)",
 	"この View を削除しますか？ y 削除 · ほか やめる（セッションは消えません）": "Delete this View? y delete · any other key keeps it",
-	"ほか 要対応 %d": "Others: %d need you",
+	"ほか 要対応 %d":            "Others: %d need you",
+	"再起動で確認の画面が消えました":      "The restart closed its question",
+	"再起動の後に再開できませんでした":     "Did not come back after the restart",
+	"フォルダがありません":           "the folder is gone",
+	"claude が起動してすぐ終了しました": "claude exited right after starting",
+	"入力待ちの画面か確かめられない":      "can't tell whether it waits for input",
 }
