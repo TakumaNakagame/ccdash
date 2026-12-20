@@ -1,0 +1,41 @@
+{
+  "_doc": "Which View shows which session. Run by internal/views (Go), the >>> views block of app.js (hub.TestViews) and the Android app's ViewsTest. want: selection -> session ids, in row order.",
+  "cases": [
+    {
+      "why": "a view takes its projects on every host; the rest view takes the others and sessions in no project",
+      "views": [
+        {"id": "w1", "name": "work", "color": "#6366f1", "projects": ["alpha"], "ord": 1, "updated_at": 5},
+        {"id": "w2", "name": "side", "color": "#d946ef", "projects": ["beta", "gamma"], "ord": 2, "updated_at": 5},
+        {"id": "home", "name": "home", "color": "#10b981", "projects": [], "rest": true, "ord": 3, "updated_at": 5}
+      ],
+      "rows": [
+        {"session_id": "a", "project": "alpha"}, {"session_id": "a2", "project": "alpha", "parent": "orch"},
+        {"session_id": "b", "project": "beta"}, {"session_id": "g", "project": "gamma"},
+        {"session_id": "orch"}, {"session_id": "n", "project": "new-one"}
+      ],
+      "live": ["w1", "w2", "home"],
+      "want": {"all": ["a", "a2", "b", "g", "orch", "n"], "w1": ["a", "a2"], "w2": ["b", "g"], "home": ["orch", "n"], "unfiled": ["orch", "n"], "gone": ["a", "a2", "b", "g", "orch", "n"]}
+    },
+    {
+      "why": "a session in no project follows its nearest ancestor in one; a cycle or a missing parent ends the search",
+      "views": [{"id": "w1", "name": "work", "color": "#6366f1", "projects": ["alpha"], "ord": 1, "updated_at": 5}],
+      "rows": [
+        {"session_id": "top", "project": "alpha"}, {"session_id": "kid", "parent": "top"}, {"session_id": "grandkid", "parent": "kid"},
+        {"session_id": "x", "parent": "y"}, {"session_id": "y", "parent": "x"}, {"session_id": "lost", "parent": "archived"}
+      ],
+      "live": ["w1"],
+      "want": {"w1": ["top", "kid", "grandkid"], "unfiled": ["x", "y", "lost"]}
+    },
+    {
+      "why": "one project in two views; a deleted view names nothing; of two rest views the newer edit has it",
+      "views": [
+        {"id": "w1", "name": "one", "color": "#6366f1", "projects": ["alpha"], "rest": true, "ord": 2, "updated_at": 5},
+        {"id": "w2", "name": "two", "color": "#d946ef", "projects": ["alpha"], "rest": true, "ord": 1, "updated_at": 9},
+        {"id": "w3", "name": "old", "color": "#10b981", "projects": ["beta"], "ord": 0, "updated_at": 9, "deleted": true}
+      ],
+      "rows": [{"session_id": "a", "project": "alpha"}, {"session_id": "b", "project": "beta"}],
+      "live": ["w2", "w1"],
+      "want": {"w1": ["a"], "w2": ["a", "b"], "w3": ["a", "b"], "unfiled": ["b"]}
+    }
+  ]
+}

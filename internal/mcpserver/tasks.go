@@ -212,6 +212,7 @@ func isTaskTool(name string) (known, write bool) {
 type taskArgs struct {
 	Task            string               `json:"task"`
 	Host            string               `json:"host"`
+	View            string               `json:"view"`
 	Tasks           []string             `json:"tasks"`
 	Bucket          string               `json:"bucket"`
 	Project         *string              `json:"project"`
@@ -359,6 +360,10 @@ func (s *Server) listTasks(ctx context.Context, a taskArgs) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	f, err := s.viewFilter(ctx, a.View, nil)
+	if err != nil {
+		return nil, err
+	}
 	now := s.now()
 	today := tasks.DateString(tasks.Day(now))
 	var sessions map[string]located
@@ -388,6 +393,7 @@ func (s *Server) listTasks(ctx context.Context, a taskArgs) (any, error) {
 			if t.Finished() && !a.IncludeFinished && !t.Archived ||
 				a.Bucket != "" && t.Bucket != a.Bucket ||
 				a.Project != nil && t.Project != *a.Project ||
+				!f.project(t.Project) ||
 				a.Status != "" && t.Status != a.Status ||
 				q != "" && !strings.Contains(taskText(t), q) && !strings.EqualFold(q, taskRefOn(h, t.ID)) {
 				continue

@@ -27,6 +27,7 @@ var helpSections = []helpSection{
 		{"J/K pgup/pgdn", "scroll the right pane"},
 		{"< / >", "move 5% between list and work (all three: settings , → Pane widths)"},
 		{"/", "search"},
+		{"v", "pick / edit Views: only some projects, everywhere"},
 		{"@", "cycle account filter"},
 		{"!", "needs-you / unseen only"},
 		{"esc", "clear search and filters"},

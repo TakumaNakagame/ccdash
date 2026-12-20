@@ -343,6 +343,8 @@ func (h *Hub) Handler() http.Handler {
 	api.HandleFunc("DELETE /api/intake/drafts/{id}", h.handleIntakeDraftDelete)
 	api.HandleFunc("GET /api/prefs", h.handlePrefsGet)
 	api.HandleFunc("PUT /api/prefs", h.handlePrefsPut)
+	api.HandleFunc("GET /api/views", h.handleViewsGet)
+	api.HandleFunc("POST /api/views", h.handleViewPut)
 	api.HandleFunc("GET /api/push/key", h.handlePushKey)
 	api.HandleFunc("POST /api/push/subscribe", h.handlePushSubscribe)
 	api.HandleFunc("POST /api/push/unsubscribe", h.handlePushUnsubscribe)

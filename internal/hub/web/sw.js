@@ -60,7 +60,10 @@ self.addEventListener("notificationclick", (event) => {
     for (const w of wins) {
       if (new URL(w.url).origin === self.location.origin) {
         await w.focus();
-        return w.navigate(url).catch(() => w.postMessage({ type: "open", url }));
+        // Keep the View the window is on (?view=, app.js).
+        const to = new URL(url), v = new URL(w.url).searchParams.get("view");
+        if (v && to.pathname === "/") to.searchParams.set("view", v);
+        return w.navigate(to.href).catch(() => w.postMessage({ type: "open", url }));
       }
     }
     return self.clients.openWindow(url);

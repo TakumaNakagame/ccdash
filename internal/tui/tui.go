@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,7 @@ import (
 	"github.com/TakumaNakagame/ccdash/internal/skills"
 	"github.com/TakumaNakagame/ccdash/internal/store"
 	"github.com/TakumaNakagame/ccdash/internal/transcript"
+	"github.com/TakumaNakagame/ccdash/internal/views"
 )
 
 // ServerMode describes how the ccdash daemon was acquired for this session.
@@ -60,7 +62,7 @@ type RemoteInfo struct {
 	SSHTarget string
 }
 
-func Run(ctx context.Context, st store.Store, lockGroup string, srvMode ServerMode, remote RemoteInfo) error {
+func Run(ctx context.Context, st store.Store, lockGroup, view string, srvMode ServerMode, remote RemoteInfo) error {
 	m := newModel(ctx, st, remote)
 	m.serverMode = srvMode
 	if s, err := settings.Load(ctx, st); err == nil {
@@ -70,6 +72,15 @@ func Run(ctx context.Context, st store.Store, lockGroup string, srvMode ServerMo
 	if lockGroup != "" {
 		m.groupFilter = lockGroup
 		m.groupLocked = true
+	}
+	m.viewSel = view // --view names one; without it the one picked last
+	if view == "" {
+		m.viewSel = loadViewChoice()
+	}
+	if vs, err := st.Views(ctx); err == nil {
+		m.setViews(vs)
+	} else {
+		m.viewSel = views.All // a collector from before Views
 	}
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
@@ -108,12 +119,17 @@ type model struct {
 	// holds the global orchestrators whose own children z folded away,
 	// subtreeRoot the session Z narrows the list to ("" = everything) —
 	// both for this run only. children* is the m window.
-	sessMeta       []orchtree.Entry
-	foldApplied    bool // the last layout honoured orchFolded (false under the grid)
-	treeIdx        *orchtree.Index
-	orchFolded     map[string]bool
-	subtreeRoot    string
-	childrenOpen   bool
+	sessMeta     []orchtree.Entry
+	foldApplied  bool // the last layout honoured orchFolded (false under the grid)
+	treeIdx      *orchtree.Index
+	orchFolded   map[string]bool
+	subtreeRoot  string
+	childrenOpen bool
+	// The Views and the one picked here (views.go).
+	viewDefs       []views.View
+	viewSel        string
+	viewWin        viewWindow
+	viewsFetched   time.Time
 	childrenRoot   string
 	childrenSel    int
 	childrenScroll int
@@ -714,6 +730,10 @@ func (m *model) refresh() tea.Cmd {
 	if !m.remote.Enabled {
 		cmds = append(cmds, fetchPTYListCmd())
 	}
+	if time.Since(m.viewsFetched) >= viewsPollEvery {
+		m.viewsFetched = time.Now()
+		cmds = append(cmds, m.fetchViewsCmd())
+	}
 	if time.Since(m.restartPolledAt) >= restartPollEvery {
 		m.restartPolledAt = time.Now()
 		cmds = append(cmds, m.fetchRestartCmd())
@@ -892,6 +912,17 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updateNotes = msg.notes
 		m.updateNotesErr = msg.err
 		m.updateNotesScroll = 0
+		return m, nil
+	case viewsMsg:
+		if reflect.DeepEqual(m.viewDefs, []views.View(msg)) {
+			return m, nil
+		}
+		sid := m.currentSessionID()
+		m.setViews(msg)
+		m.keepSelection(sid)
+		return m, nil
+	case viewNamesMsg:
+		m.addViewNames(msg)
 		return m, nil
 	case sessionsMsg:
 		prev := m.currentSessionID()
@@ -1192,6 +1223,10 @@ func (m *model) handlePaste(content string) (tea.Model, tea.Cmd) {
 	}
 	flat := strings.ReplaceAll(strings.ReplaceAll(content, "\r", ""), "\n", " ")
 	switch {
+	case m.viewWin.open:
+		if m.viewWin.mode == viewNaming {
+			m.viewWin.draft.Name += flat
+		}
 	case m.editingSearch, m.editingTitle, m.editingGroup:
 		m.titleBuffer += flat
 		m.groupCandIdx = -1
@@ -1277,6 +1312,9 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.childrenOpen {
 		return m.handleKeyChildren(msg)
+	}
+	if m.viewWin.open {
+		return m.handleKeyViews(msg)
 	}
 	if m.pane == paneSessions && m.gridOpen && m.gridTyping {
 		return m, m.handleGridTypingKey(msg)
@@ -1571,6 +1609,13 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.applyGroupFilter()
 		m.selSess = 0
 		return m, nil
+	case "v":
+		if m.groupLocked {
+			m.flash = "group is locked via --group flag"
+			return m, nil
+		}
+		m.openViews()
+		return m, nil
 	case "/":
 		m.editingSearch = true
 		m.titleBuffer = m.searchQuery
@@ -1593,6 +1638,8 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.spawnProject = ""
 		if len(m.sessions) > 0 {
 			m.spawnProject = m.sessions[m.selSess].Project
+		} else {
+			m.spawnProject = m.viewProject()
 		}
 		m.openDirPicker()
 		return m, nil
@@ -1652,6 +1699,8 @@ func (m *model) applyGroupFilter() {
 			}
 			src = out
 		}
+	} else {
+		src = m.viewSessions() // a subtree was asked for by name: it shows whole
 	}
 	if m.accountFilter != "" {
 		out := make([]mdl.Session, 0, len(src))
@@ -1819,7 +1868,7 @@ func groupOf(s mdl.Session) string {
 func (m *model) uniqueGroups() []string {
 	user := map[string]struct{}{}
 	auto := map[string]struct{}{}
-	for _, s := range m.allSessions {
+	for _, s := range m.viewSessions() {
 		if s.UserGroup != "" {
 			user[s.UserGroup] = struct{}{}
 			continue
@@ -2422,6 +2471,22 @@ func (m *model) moveProjectCurrent(dir int) tea.Cmd {
 	}
 	if m.settings.NewestAtBottom {
 		dir = -dir
+	}
+	if m.narrowed() {
+		return func() tea.Msg {
+			ps, err := m.store.ListProjects(m.ctx)
+			if err != nil {
+				return attachDoneMsg{err: err}
+			}
+			order := m.visibleStep(ps, project, dir)
+			if order == nil {
+				return attachDoneMsg{msg: "project " + project + " is at the end"}
+			}
+			if err := m.store.SetProjectOrder(m.ctx, order); err != nil {
+				return attachDoneMsg{err: err}
+			}
+			return attachDoneMsg{msg: "moved project " + project}
+		}
 	}
 	return func() tea.Msg {
 		if err := m.store.MoveProject(m.ctx, project, dir); err != nil {
@@ -3131,6 +3196,9 @@ func (m *model) View() tea.View {
 			m.closeChildren() // its session left the list
 		}
 	}
+	if m.viewWin.open {
+		confirmBox(m.viewsBox(), nil)
+	}
 	if m.helpOpen {
 		box := m.helpBox()
 		bw, bh := lipgloss.Width(box), lipgloss.Height(box)
@@ -3230,7 +3298,7 @@ func (m *model) renderHeader() string {
 		pendingPart = pendingStyle.Render(fmt.Sprintf("⚠ pending: %d", pendingTotal))
 	}
 	needs, unread := 0, 0
-	for _, s := range m.allSessions {
+	for _, s := range m.viewSessions() {
 		switch s.Attention {
 		case mdl.AttentionNeedsYou:
 			needs++
@@ -3285,7 +3353,7 @@ func (m *model) renderHeader() string {
 	if gap < 1 {
 		gap = 1
 	}
-	leftLabel := titleStyle.Render("ccdash")
+	leftLabel := titleStyle.Render("ccdash") + m.viewHeader()
 	if m.showArchived {
 		leftLabel += " " + subtitleStyle.Render("[archive]")
 	}
@@ -3305,7 +3373,7 @@ func (m *model) renderHeader() string {
 		// Z: only this session and its children are listed.
 		leftLabel += " " + pendingStyle.Render("["+i18n.Tf("%s の子だけ", root.Ref())+"]")
 	}
-	if m.showArchived || m.groupFilter != "" || m.accountFilter != "" || m.searchQuery != "" || m.subtreeRoot != "" {
+	if m.showArchived || m.narrowed() || m.groupFilter != "" || m.accountFilter != "" || m.searchQuery != "" || m.subtreeRoot != "" {
 		left = leftLabel
 		gap = m.width - lipgloss.Width(left) - lipgloss.Width(right)
 		if gap < 1 {

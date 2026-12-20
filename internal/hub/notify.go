@@ -20,6 +20,7 @@ import (
 
 	"github.com/TakumaNakagame/ccdash/internal/i18n"
 	"github.com/TakumaNakagame/ccdash/internal/model"
+	"github.com/TakumaNakagame/ccdash/internal/views"
 )
 
 // Web Push: the hub watches every connected device and notifies the
@@ -42,12 +43,16 @@ type pushSub struct {
 	Endpoint string
 	P256dh   string
 	Auth     string
+	// View is the selection this browser follows (a View's id, "all" / "" =
+	// everything) and All rings for the sessions outside it too.
+	View string
+	All  bool
 }
 
 func (s *store) addSub(ctx context.Context, email string, sub pushSub) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO push_subs (email, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(endpoint) DO UPDATE SET email = excluded.email, p256dh = excluded.p256dh, auth = excluded.auth`,
-		email, sub.Endpoint, sub.P256dh, sub.Auth, time.Now().UTC().Format(time.RFC3339Nano))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO push_subs (email, endpoint, p256dh, auth, created_at, view, notify_all) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(endpoint) DO UPDATE SET email = excluded.email, p256dh = excluded.p256dh, auth = excluded.auth, view = excluded.view, notify_all = excluded.notify_all`,
+		email, sub.Endpoint, sub.P256dh, sub.Auth, time.Now().UTC().Format(time.RFC3339Nano), sub.View, sub.All)
 	return err
 }
 
@@ -58,13 +63,13 @@ func (s *store) removeSub(ctx context.Context, endpoint string) error {
 
 func (s *store) subByEndpoint(ctx context.Context, endpoint string) (pushSub, error) {
 	var p pushSub
-	err := s.db.QueryRowContext(ctx, `SELECT id, email, endpoint, p256dh, auth FROM push_subs WHERE endpoint = ?`, endpoint).
-		Scan(&p.ID, &p.Email, &p.Endpoint, &p.P256dh, &p.Auth)
+	err := s.db.QueryRowContext(ctx, `SELECT id, email, endpoint, p256dh, auth, view, notify_all FROM push_subs WHERE endpoint = ?`, endpoint).
+		Scan(&p.ID, &p.Email, &p.Endpoint, &p.P256dh, &p.Auth, &p.View, &p.All)
 	return p, err
 }
 
 func (s *store) listSubs(ctx context.Context) ([]pushSub, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, email, endpoint, p256dh, auth FROM push_subs`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, email, endpoint, p256dh, auth, view, notify_all FROM push_subs`)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +77,7 @@ func (s *store) listSubs(ctx context.Context) ([]pushSub, error) {
 	var out []pushSub
 	for rows.Next() {
 		var p pushSub
-		if err := rows.Scan(&p.ID, &p.Email, &p.Endpoint, &p.P256dh, &p.Auth); err != nil {
+		if err := rows.Scan(&p.ID, &p.Email, &p.Endpoint, &p.P256dh, &p.Auth, &p.View, &p.All); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -95,6 +100,9 @@ type notification struct {
 	// Badge is the app-icon count at send time (needs you + unread), so the
 	// installed app's badge moves even while no portal window is open.
 	Badge *int `json:"badge,omitempty"`
+	// session is what it is about; nil = a machine (a login, a restart),
+	// which every subscription hears about whatever its View.
+	session *model.Session
 }
 
 // vapidKeys returns the hub's VAPID key pair, generated on first use and
@@ -117,8 +125,8 @@ func (h *Hub) vapidKeys(ctx context.Context) (pub, priv string, err error) {
 	return pub, priv, nil
 }
 
-// push sends n to every subscription, dropping the ones the push service
-// says are gone.
+// push sends n to every subscription whose View it belongs to (pushScope),
+// dropping the ones the push service says are gone.
 func (h *Hub) push(ctx context.Context, n notification) {
 	subs, err := h.st.listSubs(ctx)
 	if err != nil {
@@ -129,10 +137,18 @@ func (h *Hub) push(ctx context.Context, n notification) {
 		log.Printf("hub: push %q: no subscriptions (turn on 🔔 in the portal)", n.Title)
 		return
 	}
-	log.Printf("hub: push %q to %d subscription(s)", n.Title, len(subs))
+	scope := h.pushScope(ctx)
+	sent := 0
 	for _, s := range subs {
+		if !scope.wants(s, n) {
+			continue
+		}
+		sent++
+		b := scope.badge(s.View)
+		n.Badge = &b
 		_, _ = h.sendPush(ctx, s, n)
 	}
+	log.Printf("hub: push %q to %d of %d subscription(s)", n.Title, sent, len(subs))
 }
 
 // sendPush sends n to one subscription and returns the push service's
@@ -190,8 +206,10 @@ func (h *Hub) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 			P256dh string `json:"p256dh"`
 			Auth   string `json:"auth"`
 		} `json:"keys"`
+		View string `json:"view"`
+		All  bool   `json:"notify_all"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&sub); err != nil || sub.Keys.P256dh == "" || sub.Keys.Auth == "" {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&sub); err != nil || len(sub.View) > 64 || sub.Keys.P256dh == "" || sub.Keys.Auth == "" {
 		http.Error(w, "bad subscription", http.StatusBadRequest)
 		return
 	}
@@ -200,7 +218,7 @@ func (h *Hub) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email, _ := h.auth.user(r)
-	if err := h.st.addSub(r.Context(), email, pushSub{Endpoint: sub.Endpoint, P256dh: sub.Keys.P256dh, Auth: sub.Keys.Auth}); err != nil {
+	if err := h.st.addSub(r.Context(), email, pushSub{Endpoint: sub.Endpoint, P256dh: sub.Keys.P256dh, Auth: sub.Keys.Auth, View: sub.View, All: sub.All}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -352,10 +370,11 @@ func (h *Hub) watchDevice(ctx context.Context, d Device, dc *deviceConn) {
 				ns = append(ns, n)
 			}
 			h.storeSnapshot(d, sessions, rs, ls, us)
+			if err := h.syncViews(ctx, client); err != nil && ctx.Err() == nil {
+				log.Printf("hub: views of %s: %v", d.Name, err)
+			}
 		}
 		for _, n := range ns {
-			b := h.badgeCount()
-			n.Badge = &b
 			h.push(ctx, n)
 		}
 		select {
@@ -439,7 +458,7 @@ func watchOnce(ctx context.Context, c *http.Client, d Device, st *watchState) ([
 			continue
 		}
 		st.lastSent[key] = time.Now()
-		n := notification{URL: "/#/d/" + d.ID + "/s/" + url.PathEscape(s.SessionID), Tag: d.ID + ":" + s.SessionID}
+		n := notification{URL: "/#/d/" + d.ID + "/s/" + url.PathEscape(s.SessionID), Tag: d.ID + ":" + s.SessionID, session: &s}
 		switch s.Attention {
 		case model.AttentionNeedsYou:
 			label := "要対応"
@@ -493,6 +512,9 @@ func spawnPrompts(ctx context.Context, c *http.Client, d Device, st *watchState,
 		PID    int    `json:"pid"`
 		Cwd    string `json:"cwd"`
 		Prompt string `json:"prompt"`
+		// Project and Parent say which View the spawn belongs to.
+		Project string `json:"project"`
+		Parent  string `json:"parent"`
 	}
 	if getJSON(ctx, c, "/pty/", &ptys) != nil {
 		return nil
@@ -526,6 +548,7 @@ func spawnPrompts(ctx context.Context, c *http.Client, d Device, st *watchState,
 			BodyEn:  labelEn + "\n" + p.Prompt,
 			URL:     "/#/d/" + d.ID + "/p/" + url.PathEscape(p.Key),
 			Tag:     d.ID + ":" + p.Key,
+			session: &model.Session{Project: p.Project, Parent: p.Parent},
 		})
 	}
 	return out
@@ -767,6 +790,10 @@ type boardCard struct {
 	DeviceID   string        `json:"device_id"`
 	DeviceName string        `json:"device_name"`
 	Session    model.Session `json:"session"`
+	// ViewProject is the project the session counts as for a View: its own
+	// or, in none, its nearest ancestor's (views.Index.Project) — a board
+	// doesn't carry the ancestors.
+	ViewProject string `json:"view_project"`
 }
 
 // boardColumn places a session on the board: it needs the operator, is
@@ -784,29 +811,15 @@ func boardColumn(s model.Session) string {
 	return ""
 }
 
-// badgeCount is the app-icon badge: sessions that need the operator plus
-// unread finishes, across every connected device (the portal's
-// updateBadge counts the same from /api/board).
-func (h *Hub) badgeCount() int {
-	n := 0
-	for _, snap := range h.allSnapshots() {
-		for _, s := range snap.Sessions {
-			if k := boardColumn(s); k == "needs_you" || k == "done" {
-				n++
-			}
-		}
-	}
-	return n
-}
-
 // handleBoard is the portal's cross-device view, served from the watchers'
 // latest snapshots: sessions that need the operator, are working, or
 // finished unread — without a round trip to every device.
 func (h *Hub) handleBoard(w http.ResponseWriter, r *http.Request) {
+	ix := views.NewIndex(nil, h.allSessions())
 	board := map[string][]boardCard{"needs_you": {}, "working": {}, "done": {}}
 	for _, snap := range h.allSnapshots() {
 		for _, s := range snap.Sessions {
-			c := boardCard{DeviceID: snap.Device.ID, DeviceName: snap.Device.Name, Session: s}
+			c := boardCard{DeviceID: snap.Device.ID, DeviceName: snap.Device.Name, Session: s, ViewProject: ix.Project(s)}
 			if k := boardColumn(s); k != "" {
 				board[k] = append(board[k], c)
 			}
@@ -826,11 +839,12 @@ func (h *Hub) handleBoard(w http.ResponseWriter, r *http.Request) {
 // and tiles the operator placed on stopped sessions).
 func (h *Hub) handleActive(w http.ResponseWriter, r *http.Request) {
 	all := r.URL.Query().Get("all") == "1"
+	ix := views.NewIndex(nil, h.allSessions())
 	out := []boardCard{}
 	for _, snap := range h.allSnapshots() {
 		for _, s := range snap.Sessions {
 			if all || s.Status == model.StatusActive || s.Status == model.StatusIdle || s.Attention == model.AttentionNeedsYou {
-				out = append(out, boardCard{DeviceID: snap.Device.ID, DeviceName: snap.Device.Name, Session: s})
+				out = append(out, boardCard{DeviceID: snap.Device.ID, DeviceName: snap.Device.Name, Session: s, ViewProject: ix.Project(s)})
 			}
 		}
 	}

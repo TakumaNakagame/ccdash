@@ -104,10 +104,10 @@ func instructionsFor(readOnly, multi, links bool) string {
 	b.WriteString(preamble(multi, links))
 	b.WriteString(`
 Tools — each description has the details:
-- Look: overview, list_projects, list_sessions, get_session.`)
+- Look: overview, list_projects, list_sessions, get_session, list_views.`)
 	if !readOnly {
 		b.WriteString(`
-- Organize what the operator sees: the set_… tools (set_project, set_title, set_pinned …),
+- Organize what the operator sees: the set_… tools (set_project, set_view, set_pinned …),
   mark_seen, archive_finished, rename_project, order_projects. Projects are just names,
   created on first use.
 - Hand work to other sessions: start_session makes you the new session's parent;

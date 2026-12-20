@@ -81,7 +81,7 @@ let loggingIn = false;
 function startLogin() {
   const go = () => {
     try { sessionStorage.setItem("ccdash.next", location.hash); } catch {}
-    location.href = "/auth/login?next=/";
+    location.href = "/auth/login?next=" + encodeURIComponent("/" + location.search); // the query carries the View
   };
   if (document.visibilityState !== "hidden") { go(); return; }
   const onShow = () => {
@@ -647,18 +647,18 @@ function devicesPage() {
   taskList(todo, { only: "", buckets: ["today", "tomorrow"], compact: true });
   // Empty columns say what that means (docs/design.md: empty states guide).
   const BOARD_EMPTY = { needs_you: T("あなたを待っているセッションはありません"), working: T("作業中のセッションはありません"), done: T("未確認の完了はありません") };
-  every(4000, async () => {
-    const b = await api("/api/board");
-    updateBadge(b);
+  const paintBoard = () => {
     const cols = BOARD_COLS.map(([k, label]) => {
-      const cards = b[k] || [];
+      const cards = (lastBoard?.[k] || []).filter(cardInView);
       return h("div", { class: "board-col " + k },
         h("div", { class: "board-head" }, label, h("span", { class: "count" }, cards.length),
           k === "needs_you" && cards.length ? h("a", { class: "btn small board-answer", href: "#/inbox" }, T("まとめて答える")) : null),
         ...(cards.length ? cards.slice(0, 30).map(boardCard) : [h("div", { class: "muted small board-empty" }, BOARD_EMPTY[k] || T("なし"))]));
     });
     board.replaceChildren(...cols);
-  });
+  };
+  every(4000, async () => { updateBadge(await api("/api/board")); paintBoard(); });
+  onView(paintBoard);
   every(5000, async () => {
     const ds = await api("/api/devices");
     ds.forEach((d) => deviceCache.set(d.id, d));
@@ -1572,8 +1572,10 @@ async function devicePage(opts = {}) {
   const render = () => {
     if (!last) return;
     if (deferWhileSelecting(list, render)) return;
-    const { sessions, ptys, infos } = last;
-    const multi = new Set(sessions.map((s) => s._dev)).size > 1 || !one;
+    const { sessions: every, ptys, infos } = last;
+    const vix = viewIndex(viewDefs, every);
+    const sessions = every.filter((s) => vix.has(viewSel, s));
+    const multi = new Set(every.map((s) => s._dev)).size > 1 || !one;
     const live = new Set(ptys.filter((p) => p.alive).map((p) => p._dev + "\t" + p.key));
     const autoRepo = Object.values(infos).every((i) => i?.autoRepoTabs !== false);
     const groups = uniqueGroups(sessions, autoRepo);
@@ -1600,10 +1602,10 @@ async function devicePage(opts = {}) {
     }
 
     // The parent links and the counts come from every session, whatever
-    // the tab or the search shows.
-    const index = treeIndex(sessions);
+    // the View, the tab or the search shows.
+    const index = treeIndex(every);
     if (listSubtree && !index.byId.has(listSubtree.sid)) listSubtree = null; // archived, or its host left
-    const under = listSubtree ? subtreeIds(sessions, listSubtree.sid, index) : null;
+    const under = listSubtree ? subtreeIds(every, listSubtree.sid, index) : null;
     treeNote.hidden = !under;
     if (under && treeNote.dataset.sid !== listSubtree.sid) {
       treeNote.dataset.sid = listSubtree.sid;
@@ -1612,10 +1614,12 @@ async function devicePage(opts = {}) {
         h("button", { class: "btn small", onclick: () => { listSubtree = null; delete treeNote.dataset.sid; render(); } }, T("すべてのセッションを表示")));
     }
     const q = filter.value.trim().toLowerCase();
-    const rows = listSort(sessions
-      .filter((s) => !under || under.has(s.session_id))
+    const hit = (s) => !q || `${sessionTitle(s)} ${s.cwd} #${s.num} ${sref(s, s._dev)} ${groupOf(s)} ${s.project || ""} ${s._devName}`.toLowerCase().includes(q);
+    // A subtree was asked for by name: it shows whole, whatever the View.
+    const rows = listSort((under ? every.filter((s) => under.has(s.session_id)) : sessions)
       .filter((s) => !tab || groupOf(s) === tab)
-      .filter((s) => !q || `${sessionTitle(s)} ${s.cwd} #${s.num} ${sref(s, s._dev)} ${groupOf(s)} ${s.project || ""} ${s._devName}`.toLowerCase().includes(q)));
+      .filter(hit));
+    const elsewhere = q && !under ? every.filter((s) => hit(s) && !vix.has(viewSel, s)).length : 0;
     // Read on every render: another browser may have flipped them (loadLook).
     const flat = recentOrderOn();
     orderBtn.classList.toggle("on", flat);
@@ -1650,7 +1654,7 @@ async function devicePage(opts = {}) {
             async (delta) => {
               // Each host keeps its own order: move the project on all of them.
               const hosts = [...new Set(members.map((x) => x._dev))];
-              try { await Promise.all(hosts.map((d) => dev(d).post("/api/projects/order", { project: s.project, delta }))); refreshNow(); } catch (err) { toast(err.message); }
+              try { await moveProject(s.project, delta, hosts, new Set(ordered.map((x) => x.project))); refreshNow(); } catch (err) { toast(err.message); }
             },
             // Its directory and note are per host: open on the host of
             // its most recent session (the dialog can switch).
@@ -1668,10 +1672,11 @@ async function devicePage(opts = {}) {
           ? { on: isFold, toggle: () => { setOrchFolded(s.session_id, !isFold); render(); } } : null,
       }));
     }
-    list.replaceChildren(...(out.length ? out : [h("div", { class: "empty" }, q ? T("該当なし") : devs.some((d) => d.online) ? T("セッションがありません") : T("接続中のホストがありません"))]));
-    more.replaceChildren(...(rows.length > limit
-      ? [h("button", { class: "btn", style: "margin-top:8px;width:100%", onclick: () => { limit += 100; render(); } }, T("さらに表示（残り {0}）", rows.length - limit))]
-      : []));
+    list.replaceChildren(...(out.length ? out : [h("div", { class: "empty" }, q ? T("該当なし") : devs.some((d) => d.online) ? (viewNarrows() ? T("この View にセッションはありません") : T("セッションがありません")) : T("接続中のホストがありません"))]));
+    more.replaceChildren(...[rows.length > limit
+      ? h("button", { class: "btn", style: "margin-top:8px;width:100%", onclick: () => { limit += 100; render(); } }, T("さらに表示（残り {0}）", rows.length - limit)) : null,
+      elsewhere ? h("div", { class: "row view-elsewhere" }, h("span", { class: "grow" }, T("ほかの View に {0} 件", elsewhere)),
+        h("button", { class: "btn small", onclick: () => setView(VIEW_ALL) }, T("すべてから探す"))) : null].filter(Boolean));
 
     // Fresh spawns not yet tied to a session row.
     const byPid = new Map();
@@ -1680,7 +1685,8 @@ async function devicePage(opts = {}) {
       if (!byPid.has(k)) byPid.set(k, []);
       byPid.get(k).push(p);
     }
-    const fresh = [...byPid.values()].filter((ps) => ps.every((p) => p.key.startsWith("pid-"))).map((ps) => ps[0]);
+    const fresh = [...byPid.values()].filter((ps) => ps.every((p) => p.key.startsWith("pid-"))).map((ps) => ps[0])
+      .filter((p) => vix.has(viewSel, p));
     // A spawn can wait on a dialog before claude registers a session (the
     // folder-trust question in a new folder): show it, open it to answer.
     spawns.replaceChildren(...(fresh.length ? [h("h2", {}, T("起動中（未登録）")), h("div", { class: "list" },
@@ -1693,6 +1699,7 @@ async function devicePage(opts = {}) {
   };
   filter.addEventListener("input", render);
   listRepaint = render;
+  onView(() => { limit = 100; selected.clear(); paintSel(); render(); paintApprovals(); }, bucket);
   bucket.push(() => { if (listRepaint === render) listRepaint = null; });
   const markAllSeen = async (rows) => {
     await Promise.all(rows.map((s) => dev(s._dev).post(`/api/sessions/${encodeURIComponent(s.session_id)}/seen`, {}).catch(() => {})));
@@ -1702,6 +1709,7 @@ async function devicePage(opts = {}) {
 
   // One box per host for approvals, so each keeps its own redraw signature.
   const apBoxes = new Map();
+  let paintApprovals = () => {};
   const refreshNow = () => tick();
   const tick = async () => {
     if (!one) { try { devs = await onlineDevices(); } catch {} }
@@ -1743,10 +1751,14 @@ async function devicePage(opts = {}) {
       const off = devs.filter((d) => !d.online).map((d) => d.name);
       status.textContent = off.length ? T("オフライン: {0}", off.join(", ")) : "";
     }
-    for (const r of per.filter(Boolean)) {
-      if (!apBoxes.has(r.id)) { const el = h("div"); apBoxes.set(r.id, el); approvals.append(el); }
-      renderApprovals(apBoxes.get(r.id), r.id, r.aps, r.sessions, one ? "" : nameOf(r.id));
-    }
+    for (const r of per.filter(Boolean)) if (!apBoxes.has(r.id)) { const el = h("div"); apBoxes.set(r.id, el); approvals.append(el); }
+    paintApprovals = () => {
+      const vix = viewIndex(viewDefs, sessions);
+      const byId = new Map(sessions.map((s) => [s.session_id, s]));
+      for (const r of per.filter(Boolean)) if (apBoxes.has(r.id)) renderApprovals(apBoxes.get(r.id), r.id,
+        r.aps.filter((a) => !byId.has(a.session_id) || vix.has(viewSel, byId.get(a.session_id))), r.sessions, one ? "" : nameOf(r.id));
+    };
+    paintApprovals();
     for (const [id, el] of apBoxes) if (!ids.includes(id)) { el.remove(); apBoxes.delete(id); }
     render();
   };
@@ -2413,6 +2425,10 @@ const START_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 // used), then the directory is picked on that host.
 function newSession(id, preset = {}) {
   dialog(async (body, close) => {
+    if (!preset.project && !preset.cwd) {
+      const at = await viewStart(id).catch(() => null);
+      if (at) { preset = { ...preset, cwd: at.cwd, project: at.project }; id = at.id; }
+    }
     let ds = [];
     try { ds = await onlineDevices(); } catch {}
     id = id || lastHost();
@@ -2590,7 +2606,13 @@ function newSession(id, preset = {}) {
     });
     // A project spans hosts, so it goes with the session whichever host
     // is picked (that host creates its copy of the project).
-    const projectNote = h("p", { class: "muted small", hidden: !preset.project }, T("プロジェクト「{0}」に入ります", preset.project || ""));
+    const projectNote = h("p", { class: "muted small", hidden: !preset.project }, T("プロジェクト「{0}」に入ります", preset.project || ""), " ",
+      h("button", { type: "button", class: "btn small", onclick: () => {
+        preset = { ...preset, project: "" };
+        projectNote.hidden = true;
+        role.querySelector(`option[value="${ROLE_PROJECT_ORCH}"]`)?.remove();
+        paintDefaults();
+      } }, T("入れない")));
     const start = async (e) => {
       e.preventDefault();
       let first = prompt.value.trim();
@@ -4549,10 +4571,11 @@ function gridPage() {
   const keyOf = (c) => c.device_id + ":" + c.session.session_id;
   const busy = (s) => !!s.attention || s.status === "active" || s.unseen || s.pending_count > 0;
   const computeItems = () => {
-    const marked = all.filter((c) => gridList.is(keyOf(c), c.session))
+    const shown = all.filter(cardInView);
+    const marked = shown.filter((c) => gridList.is(keyOf(c), c.session))
       .sort((a, b) => gridList.at(keyOf(a), a.session) - gridList.at(keyOf(b), b.session) || (a.session.num || 0) - (b.session.num || 0));
     auto = !marked.length;
-    items = (auto ? all.filter((c) => busy(c.session)) : marked).map(keyOf);
+    items = (auto ? shown.filter((c) => busy(c.session)) : marked).map(keyOf);
   };
   // pinAuto turns the automatic set into chosen tiles (minus except) — what
   // closing or adding a tile means while the grid is automatic.
@@ -4927,7 +4950,7 @@ function gridPage() {
   });
   const pick = () => dialog((body, close) => {
     const placed = new Set(items);
-    const rest = all.filter((c) => !placed.has(keyOf(c)));
+    const rest = all.filter((c) => cardInView(c) && !placed.has(keyOf(c)));
     const q = h("input", { placeholder: T("絞り込み（タイトル・端末・#番号）") });
     const list = h("div", { class: "list pick-list" });
     const draw = () => {
@@ -5027,6 +5050,7 @@ function gridPage() {
     render();
     await Promise.all([...tiles.values()].map((t) => t.refresh().catch(() => {})));
   };
+  onView(() => { computeItems(); render(); return Promise.all([...tiles.values()].map((t) => t.refresh().catch(() => {}))); });
   every(4000, tick);
 }
 
@@ -5788,11 +5812,14 @@ function inboxPage() {
   const heads = new Map();
   const tick = async () => {
     const { sessions, ptys, multi } = await allSessions({ ptys: true });
-    const groups = inboxGroups(sessions);
+    const vix = viewIndex(viewDefs, sessions);
+    const every = inboxGroups(sessions);
+    const groups = every.map((g) => ({ ...g, rows: g.rows.filter((s) => vix.has(viewSel, s)) })).filter((g) => g.rows.length);
+    const hiddenRows = every.reduce((n, g) => n + g.rows.length, 0) - groups.reduce((n, g) => n + g.rows.length, 0);
     // A spawn with no session yet that shows a dialog (the folder-trust
     // question): only its own screen can answer it.
     const named = new Set(ptys.filter((p) => !p.key.startsWith("pid-")).map((p) => p._dev + "\t" + p.pid));
-    const spawns = ptys.filter((p) => p.key.startsWith("pid-") && p.prompt && !named.has(p._dev + "\t" + p.pid));
+    const spawns = ptys.filter((p) => p.key.startsWith("pid-") && p.prompt && !named.has(p._dev + "\t" + p.pid) && vix.has(viewSel, p));
     const out = [];
     let n = 0;
     for (const g of groups) {
@@ -5815,11 +5842,14 @@ function inboxPage() {
     }
     const left = cards.done();
     if (left) out.push(memoNode(heads, "more", String(left), () => cards.more(left, () => tick().catch(() => {}))));
+    if (!n) out.push(memoNode(heads, "empty", viewSel, () => h("div", { class: "empty" }, viewNarrows() ? T("この View で待っているセッションはありません") : T("あなたを待っているセッションはありません"))));
+    if (hiddenRows) out.push(memoNode(heads, "hidden", String(hiddenRows), () => h("div", { class: "row view-elsewhere" },
+      h("span", { class: "grow" }, T("ほかの View に {0} 件", hiddenRows)), h("button", { type: "button", class: "btn small", onclick: viewDialog }, T("見る")))));
     sweepNodes(heads);
     total.textContent = n ? String(n) : "";
-    if (!n) out.push(memoNode(heads, "empty", "", () => h("div", { class: "empty" }, T("あなたを待っているセッションはありません"))));
     placeNodes(body, out);
   };
+  onView(tick);
   every(3000, tick);
 }
 
@@ -6842,6 +6872,273 @@ async function pushSubscription() {
   return reg ? reg.pushManager.getSubscription() : null;
 }
 
+// ---------- Views (docs/decisions/0017-views.md) ----------
+//
+// A View is a named set of projects; the one picked narrows every page that
+// lists things (sessions, grid, home, 判断待ち, tasks), never a chat. The
+// list of Views is the hub's, shared by every device. Which one is picked
+// is this browser's: it is always in the URL (?view=<id>, "all" included),
+// so a bookmark, a reload or a browser restart opens the same one; a URL
+// without it gets the one picked last.
+
+// >>> views
+// liveViews: the Views people see — no deleted ones, in order, "rest" on
+// the newest edit that has it. (Go: views.Live; Android: logic/Views.kt.)
+function liveViews(vs) {
+  const out = (vs || []).filter((v) => !v.deleted).map((v) => ({ ...v, projects: v.projects || [] }));
+  const at = (v) => v.updated_at || 0;
+  let rest = null;
+  for (const v of out) if (v.rest && (!rest || at(v) > at(rest) || (at(v) === at(rest) && v.id > rest.id))) rest = v;
+  for (const v of out) v.rest = v === rest;
+  return out.sort((a, b) => (a.ord || 0) - (b.ord || 0) || (a.id < b.id ? -1 : 1));
+}
+// viewIndex answers whether a selection (a View's id, "all", "unfiled" =
+// what no View names) shows a session. A session in no project counts as
+// its nearest ancestor's project; a selection that is gone shows all.
+function viewIndex(vs, rows) {
+  const live = liveViews(vs);
+  const byId = new Map((rows || []).map((s) => [s.session_id, s]));
+  const named = (p) => !!p && live.some((v) => v.projects.includes(p));
+  const project = (s) => {
+    const seen = new Set();
+    while (s && !s.project && s.parent && !seen.has(s.session_id)) {
+      seen.add(s.session_id);
+      s = byId.get(s.parent);
+    }
+    return s?.project || "";
+  };
+  const hasProject = (sel, p) => {
+    if (sel === "unfiled") return !named(p);
+    const v = live.find((x) => x.id === sel);
+    return !v || (!!p && v.projects.includes(p)) || (v.rest && !named(p));
+  };
+  return { project, hasProject, has: (sel, s) => hasProject(sel, project(s)) };
+}
+// <<< views
+
+const VIEW_ALL = "all", VIEW_UNFILED = "unfiled";
+const viewKey = "ccdash.view", viewDefsKey = "ccdash.views", notifyAllKey = "ccdash.notifyAll";
+const VIEW_COLORS = ["#6366f1", "#d946ef", "#10b981", "#0ea5e9", "#f59e0b", "#ef4444"]; // views.Palette
+let viewDefs = [];
+try { viewDefs = liveViews(JSON.parse(localStorage.getItem(viewDefsKey) || "[]")); } catch {}
+const urlView = () => new URLSearchParams(location.search).get("view") || "";
+const lastView = () => { try { return localStorage.getItem(viewKey) || VIEW_ALL; } catch { return VIEW_ALL; } };
+const notifyAll = () => { try { return localStorage.getItem(notifyAllKey) === "1"; } catch { return false; } };
+let viewSel = urlView() || lastView();
+const currentView = () => viewDefs.find((v) => v.id === viewSel);
+const viewNarrows = () => viewSel !== VIEW_ALL;
+const viewName = () => currentView()?.name || (viewSel === VIEW_UNFILED ? T("未分類") : T("すべて"));
+
+// writeViewURL puts the picked View into the address, keeping the page.
+function writeViewURL() {
+  if (urlView() === viewSel) return;
+  const u = new URL(location.href);
+  u.searchParams.set("view", viewSel);
+  history.replaceState(history.state, "", u);
+}
+
+// onView runs fn whenever the picked View or the list of Views changes.
+function onView(fn, bucket = cleanup) {
+  const run = () => { try { Promise.resolve(fn()).catch(() => {}); } catch (e) { console.warn(e); } };
+  window.addEventListener("ccdash-view", run);
+  bucket.push(() => window.removeEventListener("ccdash-view", run));
+}
+function viewChanged() {
+  writeViewURL();
+  updateBadge();
+  window.dispatchEvent(new Event("ccdash-view"));
+}
+function setView(id) {
+  viewSel = id || VIEW_ALL;
+  try { localStorage.setItem(viewKey, viewSel); } catch {}
+  haptic();
+  viewChanged();
+  pushFollow();
+}
+
+// loadViews reads the hub's list; a View deleted elsewhere falls back to
+// everything, so a page never stays narrowed to something that is gone.
+async function loadViews() {
+  let got;
+  try { got = liveViews((await api("/api/views"))?.views); } catch { return; }
+  const changed = JSON.stringify(got) !== JSON.stringify(viewDefs);
+  viewDefs = got;
+  try { localStorage.setItem(viewDefsKey, JSON.stringify(got)); } catch {}
+  const known = (id) => id === VIEW_ALL || id === VIEW_UNFILED || got.some((v) => v.id === id);
+  if (!known(lastView())) { try { localStorage.setItem(viewKey, VIEW_ALL); } catch {} }
+  if (!known(viewSel)) {
+    toast(T("選んでいた View はもうありません。すべてを表示します"), 5000);
+    viewSel = VIEW_ALL;
+    viewChanged();
+  } else if (changed) viewChanged();
+}
+
+// cardInView: a board / grid card; the hub already followed its parents.
+const cardInView = (c) => !viewNarrows() || viewIndex(viewDefs).hasProject(viewSel, c.view_project || "");
+
+// subJSON: what the hub keeps about this browser's notifications: where to
+// send them, and which View they follow.
+const subJSON = (sub) => ({ ...sub.toJSON(), view: lastView(), notify_all: notifyAll() });
+async function pushFollow() {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const sub = await pushSubscription();
+    if (sub) await api("/api/push/subscribe", { method: "POST", json: subJSON(sub) });
+  } catch (e) { toast(T("通知の設定を保存できませんでした: ") + e.message); }
+}
+
+const viewDot = (color) => h("span", { class: "view-dot", style: color ? `background:${color}` : "" });
+
+// viewDialog: the switcher. Each row says how many of its sessions need the
+// operator, so a wait in another View is one look away.
+function viewDialog() {
+  dialog((body, close) => {
+    const needs = lastBoard?.needs_you || [];
+    const ix = viewIndex(viewDefs);
+    const row = (id, name, color) => {
+      const n = needs.filter((c) => ix.hasProject(id, c.view_project || "")).length;
+      return h("button", { type: "button", class: "view-row" + (id === viewSel ? " on" : ""), "aria-pressed": String(id === viewSel), onclick: () => { close(); setView(id); } },
+        viewDot(color), h("span", { class: "grow" }, name), n ? h("span", { class: "view-needs" }, T("要対応 {0}", n)) : null);
+    };
+    const ring = (all, label) => {
+      const r = h("input", { type: "radio", name: "viewring", checked: notifyAll() === all });
+      r.addEventListener("change", () => { try { localStorage.setItem(notifyAllKey, all ? "1" : "0"); } catch {} pushFollow(); });
+      return h("label", { class: "check" }, r, label);
+    };
+    body.append(h("h1", {}, "View"),
+      h("div", { class: "view-list" },
+        row(VIEW_ALL, T("すべて"), ""),
+        ...viewDefs.map((v) => row(v.id, v.name, v.color)),
+        viewDefs.length && !viewDefs.some((v) => v.rest) ? row(VIEW_UNFILED, T("未分類"), "") : null),
+      h("button", { type: "button", class: "btn", onclick: () => { close(); viewsDialog(); } }, icon("edit"), T("View を編集")),
+      h("label", {}, T("この端末の通知")),
+      ring(false, T("この View だけ鳴らす")), ring(true, T("全部鳴らす")),
+      h("div", { class: "actions" }, h("button", { class: "btn primary" }, T("閉じる"))));
+  });
+}
+
+async function saveView(v) {
+  const saved = await api("/api/views", { method: "POST", json: v });
+  await loadViews();
+  return saved;
+}
+
+// viewsDialog: every View, to edit, reorder or add one.
+function viewsDialog() {
+  dialog((body, close) => {
+    const move = async (i) => {
+      try {
+        const order = [...viewDefs];
+        [order[i - 1], order[i]] = [order[i], order[i - 1]];
+        for (const [n, v] of order.entries()) if (v.ord !== n + 1) await api("/api/views", { method: "POST", json: { ...v, ord: n + 1 } });
+        await loadViews();
+      } catch (e) { toast(e.message); }
+      close(); viewsDialog();
+    };
+    body.append(h("h1", {}, T("View を編集")),
+      h("p", { class: "muted small" }, T("プロジェクトをまとめて、それだけを表示します。全部の端末で共通です。")),
+      h("div", { class: "view-list" }, ...viewDefs.map((v, i) => h("div", { class: "row" },
+        h("button", { type: "button", class: "view-row grow", onclick: () => { close(); viewEditor(v); } }, viewDot(v.color),
+          h("span", { class: "grow" }, v.name, h("div", { class: "muted small" }, [...v.projects, v.rest ? T("残り全部") : ""].filter(Boolean).join(T("・")) || T("まだ空です")))),
+        i ? h("button", { type: "button", class: "btn small icon", title: T("上へ"), "aria-label": T("{0} を上へ", v.name), onclick: () => move(i) }, icon("up")) : null))),
+      h("div", { class: "actions" },
+        h("button", { type: "button", class: "btn", onclick: () => { close(); viewEditor(null); } }, icon("plus"), T("新しい View")),
+        h("button", { class: "btn primary" }, T("閉じる"))));
+  });
+}
+
+// allProjects: every online host's projects by name, with who has them.
+async function allProjects() {
+  const ds = (await onlineDevices()).filter((d) => d.online);
+  const per = await Promise.all(ds.map((d) => dev(d.id).get("/api/projects").then((ps) => ({ d, ps: ps || [] })).catch(() => ({ d, ps: [] }))));
+  const out = new Map();
+  for (const { d, ps } of per) for (const p of ps) {
+    if (!out.has(p.name)) out.set(p.name, { name: p.name, color: p.color, hosts: [] });
+    out.get(p.name).hosts.push(d.name || d.id);
+  }
+  return [...out.values()];
+}
+
+function viewEditor(v) {
+  dialog(async (body, close) => {
+    const back = () => { close(); viewsDialog(); };
+    const picked = new Set(v?.projects || []);
+    let color = v?.color || VIEW_COLORS.find((c) => !viewDefs.some((x) => x.color === c)) || VIEW_COLORS[0];
+    const name = h("input", { class: "grow", placeholder: T("名前（例: 仕事）"), "aria-label": T("View の名前"), value: v?.name || "", maxlength: 60, autocomplete: "off" });
+    const sw = h("div", { class: "swatches" });
+    const custom = h("input", { type: "color", class: "swatch-custom", title: T("好きな色"), value: color });
+    const paintSw = () => sw.replaceChildren(...VIEW_COLORS.map((c) => h("button", { type: "button", class: "swatch" + (c === color ? " on" : ""), style: `--c:${c}`, "aria-label": c, onclick: () => { color = c; paintSw(); } })), custom);
+    custom.addEventListener("change", () => { color = custom.value; paintSw(); });
+    paintSw();
+    const rest = h("input", { type: "checkbox", checked: !!v?.rest });
+    const list = h("div", { class: "view-projects" }, h("div", { class: "muted small" }, T("読み込み中…")));
+    const save = h("button", { type: "button", class: "btn primary" }, T("保存"));
+    save.addEventListener("click", async () => {
+      if (!name.value.trim()) { name.focus(); return; }
+      save.disabled = true;
+      try {
+        await saveView({ id: v?.id || "", ord: v?.ord || 0, name: name.value.trim(), color, projects: [...picked], rest: rest.checked });
+        back();
+      } catch (e) { toast(e.message); save.disabled = false; }
+    });
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (!e.isComposing) save.click(); } });
+    body.append(h("h1", {}, v ? T("View を編集") : T("新しい View")), name, sw, list,
+      h("label", { class: "check" }, rest, T("残り全部をこの View に入れる")),
+      h("p", { class: "muted small" }, T("どの View にも選んでいないプロジェクトと、プロジェクトの無いセッションです。1 つの View だけに付けられます。")),
+      h("div", { class: "actions" },
+        v ? h("button", { type: "button", class: "btn danger", onclick: async () => {
+          if (!confirm(T("View「{0}」を削除しますか？プロジェクトやセッションは消えません。", v.name))) return;
+          try { await saveView({ ...v, deleted: true }); back(); } catch (e) { toast(e.message); }
+        } }, T("削除")) : null,
+        h("button", { type: "button", class: "btn", onclick: back }, T("キャンセル")), save));
+    autoFocus(name);
+    let ps = [];
+    try { ps = await allProjects(); } catch {}
+    // A name no online host has now (renamed, or its host is offline) stays
+    // listed, so it can be taken out.
+    for (const p of picked) if (!ps.some((x) => x.name === p)) ps.push({ name: p, hosts: [] });
+    const others = (p) => viewDefs.filter((x) => x.id !== v?.id && x.projects.includes(p)).map((x) => x.name);
+    const line = (p) => {
+      const box = h("input", { type: "checkbox", checked: picked.has(p.name) });
+      box.addEventListener("change", () => { box.checked ? picked.add(p.name) : picked.delete(p.name); });
+      return h("label", { class: "check" }, box, viewDot(projectColorOf(p.name, p.color)),
+        h("span", { class: "grow" }, p.name, h("div", { class: "muted small" }, p.hosts.join(T("・")) || T("いまオンラインのホストには無い名前"))),
+        ...others(p.name).map((n) => h("span", { class: "chip" }, n)));
+    };
+    const filed = ps.filter((p) => viewDefs.some((x) => x.projects.includes(p.name))), free = ps.filter((p) => !filed.includes(p));
+    list.replaceChildren(...[
+      filed.length ? h("h2", {}, T("View に入れてあるプロジェクト")) : null, ...filed.map(line),
+      free.length ? h("h2", {}, T("どの View にも選んでいないプロジェクト")) : null, ...free.map(line),
+      ps.length ? null : h("div", { class: "muted small" }, T("プロジェクトがまだありません"))].filter(Boolean));
+  });
+}
+
+// viewStart is where a new session starts while a View is picked: the
+// project, host and directory used last in it. The rest / unfiled Views
+// have no one project, so they start like すべて.
+async function viewStart(hostId) {
+  const v = currentView();
+  if (!v || v.rest || !v.projects.length) return null;
+  const { sessions } = await allSessions();
+  const last = sessions.filter((s) => v.projects.includes(s.project) && (!hostId || s._dev === hostId)).sort((a, b) => new Date(b.last_seen || 0) - new Date(a.last_seen || 0))[0];
+  return last ? { id: last._dev, cwd: last.cwd, project: last.project } : { id: hostId, project: v.projects[0] };
+}
+
+// moveProject moves a project's band one place past the next one on screen
+// (a hidden project in between would swallow a plain ±1).
+async function moveProject(name, delta, hosts, shown) {
+  await Promise.all(hosts.map(async (d) => {
+    if (!viewNarrows()) return dev(d).post("/api/projects/order", { project: name, delta });
+    const names = ((await dev(d).get("/api/projects")) || []).map((p) => p.name);
+    const from = names.indexOf(name);
+    let to = from + delta;
+    while (names[to] !== undefined && !shown.has(names[to])) to += delta;
+    if (from < 0 || names[to] === undefined) return;
+    names.splice(to, 0, names.splice(from, 1)[0]);
+    await dev(d).post("/api/projects/order", { order: names });
+  }));
+}
+
 // ---- look: theme + accent (per user, /api/prefs; theme.js applies) ----
 
 const ACCENTS = [
@@ -6965,7 +7262,7 @@ function notifyButton() {
       const reg = await navigator.serviceWorker.ready;
       const sub = (await reg.pushManager.getSubscription()) ||
         await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(publicKey) });
-      await api("/api/push/subscribe", { method: "POST", json: sub.toJSON() });
+      await api("/api/push/subscribe", { method: "POST", json: subJSON(sub) });
       toast(T("通知を ON にしました"));
       paint();
     } catch (e) { paint(); pushDiagnose(); }
@@ -7051,7 +7348,7 @@ function pushDiagnose() {
           sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(publicKey) });
         }
         // Register again: harmless, and repairs a hub that lost it.
-        await api("/api/push/subscribe", { method: "POST", json: sub.toJSON() });
+        await api("/api/push/subscribe", { method: "POST", json: subJSON(sub) });
         subStep.ok(T("登録済み（") + new URL(sub.endpoint).host + T("）"));
       } catch (e) {
         subStep.bad(T("購読できませんでした: ") + e.message + T("（ブラウザがプッシュサービスに接続できていない可能性があります）"));
@@ -7097,13 +7394,31 @@ function pushDiagnose() {
 // the operator (+ unread finishes). The hub's push carries the same count
 // for the service worker (notify.go badgeCount).
 let BASE_TITLE = document.title;
-function updateBadge(b) {
-  const needs = (b?.needs_you || []).length, done = (b?.done || []).length;
+//
+// With a View picked, the chip and the tabs count that View; the waits it
+// hides stand beside the View's name and after a "+" in the title, and the
+// app icon adds them up — a hidden wait is never uncounted.
+let lastBoard = null;
+function updateBadge(b = lastBoard) {
+  lastBoard = b;
+  const needs = (b?.needs_you || []).filter(cardInView).length, done = (b?.done || []).filter(cardInView).length;
+  const hidden = (b?.needs_you || []).length - needs;
+  const vb = $("#viewbtn"), hb = $("#viewhidden");
+  if (vb) {
+    const sig = viewName() + "\t" + (currentView()?.color || "");
+    if (vb.dataset.sig !== sig) {
+      vb.dataset.sig = sig;
+      vb.replaceChildren(...[currentView() ? viewDot(currentView().color) : null, h("span", { class: "view-name" }, viewName()), icon("down")].filter(Boolean));
+    }
+    hb.hidden = !hidden;
+    hb.replaceChildren(T("ほか"), h("span", { class: "hide-sm" }, " " + T("要対応")), " " + hidden);
+  }
   try {
-    if (needs + done > 0) navigator.setAppBadge?.(needs + done)?.catch?.(() => {});
+    if (needs + done + hidden > 0) navigator.setAppBadge?.(needs + done + hidden)?.catch?.(() => {});
     else navigator.clearAppBadge?.()?.catch?.(() => {});
   } catch {}
-  document.title = needs + done > 0 ? `(${needs + done}) ${BASE_TITLE}` : BASE_TITLE;
+  const base = viewNarrows() ? `${viewName()} · ccdash` : BASE_TITLE;
+  document.title = needs + done + hidden > 0 ? `(${needs + done}${hidden ? "+" + hidden : ""}) ${base}` : base;
   // The phone's tab bar carries the same count on セッション.
   const tabA = document.querySelector('#tabbar a[data-tab="sessions"]');
   if (tabA) {
@@ -7267,9 +7582,15 @@ function taskList(el, opts = {}) {
     const pick = opts.pick?.() || "";
     ctx.lists = pick ? ctx.all.filter((l) => l.dev.id === pick) : ctx.all;
     if (pick && !ctx.lists.length) ctx.lists = ctx.all;
+    if (viewNarrows()) {
+      const vix = viewIndex(viewDefs);
+      ctx.lists = ctx.lists.map((l) => ({ ...l, list: { ...l.list, tasks: (l.list.tasks || []).filter((t) => vix.hasProject(viewSel, t.project || "")) } }));
+    }
     const groups = mergeTasks(ctx.lists, opts.buckets);
     ctx.multi = ctx.lists.length > 1;
     if (!ctx.lists.length) { el.replaceChildren(h("div", { class: "muted small task-empty" }, T("タスクを返す端末がありません（ccdash を更新すると使えます）"))); return; }
+    if (!groups.length) opts.onCount?.(0);
+    if (!groups.length && viewNarrows()) { el.replaceChildren(h("div", { class: "muted small task-empty" }, T("この View のタスクはありません"))); return; }
     if (!groups.length) { el.replaceChildren(h("div", { class: "muted small task-empty" }, opts.buckets ? T("今日・明日のタスクはありません") : T("タスクはありません。Claude に「タスクにして」と頼むと増えます"))); return; }
     el.replaceChildren(...groups.map((g) => h("section", { class: "task-group" },
       h("h3", {}, g.heading, h("span", { class: "count" }, g.rows.length)),
@@ -7282,6 +7603,7 @@ function taskList(el, opts = {}) {
     ctx.paint();
   };
   el.replaceChildren(h("div", { class: "muted small task-empty" }, T("読み込み中…")));
+  onView(() => { if (ctx.all.length) ctx.paint(); }, opts.bucket || cleanup);
   every(5000, ctx.refresh, opts.bucket || cleanup);
   return ctx;
 }
@@ -7807,7 +8129,12 @@ function installListFold() {
   };
   setInterval(checkUpdate, 30000);
   // Keep the badge / header chip current on every page.
-  const badgeTick = () => api("/api/board").then(updateBadge).catch(() => {});
+  $("#viewbtn").addEventListener("click", viewDialog);
+  $("#viewhidden").addEventListener("click", viewDialog);
+  await loadViews();
+  writeViewURL();
+  updateBadge();
+  const badgeTick = () => Promise.all([loadViews(), api("/api/board").then((b) => updateBadge(b)).catch(() => {})]);
   badgeTick();
   setInterval(badgeTick, 15000);
   pollRestartBar();
@@ -7816,7 +8143,10 @@ function installListFold() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   // A tapped notification asks an open window to show its session.
   navigator.serviceWorker?.addEventListener("message", (e) => {
-    if (e.data?.type === "open" && e.data.url) location.href = e.data.url;
+    if (e.data?.type !== "open" || !e.data.url) return;
+    const u = new URL(e.data.url, location.href);
+    if (u.origin === location.origin && u.pathname === "/" && u.hash) location.hash = u.hash; // keeps the View in the URL
+    else location.href = e.data.url;
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkUpdate(); badgeTick(); pollRestartBar(); } });
   window.addEventListener("hashchange", () => { noteHash(); navigate(); });
@@ -7830,5 +8160,6 @@ function installListFold() {
   installListFold();
   wideQuery.addEventListener("change", () => { closeSplit(); route(); });
   intakeFromQuery();
+  writeViewURL(); // the quick request rewrote the address
   route();
 })();

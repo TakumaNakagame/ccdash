@@ -23,6 +23,7 @@ import (
 	"github.com/TakumaNakagame/ccdash/internal/i18n"
 	mdl "github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/orchtree"
+	"github.com/TakumaNakagame/ccdash/internal/views"
 )
 
 // bucketOrch heads the global orchestrators' block (a NUL can't collide
@@ -475,6 +476,11 @@ func (m *model) jumpToSession(sid, ref string) tea.Cmd {
 		for id := range m.orchFolded {
 			delete(m.orchFolded, id)
 		}
+		m.applyGroupFilter()
+		i = find()
+	}
+	if i < 0 && m.narrowed() { // in another View
+		m.viewSel = views.All
 		m.applyGroupFilter()
 		i = find()
 	}

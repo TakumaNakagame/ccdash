@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/TakumaNakagame/ccdash/internal/usage"
+	"github.com/TakumaNakagame/ccdash/internal/views"
 	"io"
 	"net/http"
 	"net/url"
@@ -136,6 +137,12 @@ func (l *Local) ListProjects(ctx context.Context) ([]model.Project, error) {
 
 func (l *Local) RenameProject(ctx context.Context, from, to string) error {
 	return l.db.RenameProject(ctx, from, to)
+}
+
+func (l *Local) Views(ctx context.Context) ([]views.View, error) { return l.db.Views(ctx) }
+
+func (l *Local) PutView(ctx context.Context, v views.View) (views.View, error) {
+	return l.db.PutView(ctx, v)
 }
 
 func (l *Local) MoveProject(ctx context.Context, project string, delta int) error {

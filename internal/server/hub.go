@@ -280,6 +280,10 @@ var (
 func hubAllowed(r *http.Request, cfg settings.Settings) (bool, string) {
 	p := r.URL.Path
 	switch {
+	case p == "/api/views" && (r.Method == http.MethodGet || r.Method == http.MethodPut):
+		// The hub keeps every machine's copy of the Views in step: names
+		// and project lists, nothing but what a screen shows.
+		return true, ""
 	case r.Method == http.MethodGet && hubReadRoute.MatchString(p):
 		return true, ""
 	case r.Method == http.MethodPost && hubSessionEdit.MatchString(p):

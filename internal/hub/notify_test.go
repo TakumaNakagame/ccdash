@@ -114,8 +114,8 @@ func TestBoard(t *testing.T) {
 		{SessionID: "d", Status: model.StatusIdle},
 		{SessionID: "e", Status: model.StatusStopped, Unseen: true}, // NEW without a done flag
 	}, nil, nil, nil)
-	if n := hub.badgeCount(); n != 3 {
-		t.Fatalf("badgeCount = %d, want 3 (b, c, e)", n)
+	if n := hub.pushScope(context.Background()).badge(""); n != 3 {
+		t.Fatalf("badge = %d, want 3 (b, c, e)", n)
 	}
 	wa := serve(hub.Handler(), "GET", "/api/active", "", nil)
 	var act []struct {

@@ -373,7 +373,11 @@ func (a *authn) handleCallback(w http.ResponseWriter, r *http.Request) {
 			log.Printf("hub: login state expired or missing; starting a new login")
 			a.setCookiePath(w, reloginCookie, "1", loginPath, reloginTTL)
 			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, "/auth/login?next=/", http.StatusFound)
+			next := "/"
+			if ls.Next != "" { // expired, but ours: keep where they were going (?view=…)
+				next = url.QueryEscape(safeNext(ls.Next))
+			}
+			http.Redirect(w, r, "/auth/login?next="+next, http.StatusFound)
 			return
 		}
 		a.loginFailed(w, "login expired — start again from the portal", http.StatusBadRequest)

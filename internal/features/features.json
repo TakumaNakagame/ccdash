@@ -572,6 +572,7 @@
     ]
    }
   },
+  {"id": "views", "title": "Views: named sets of projects every screen narrows to", "routes": ["GET /api/views", "POST /api/views", "PUT /api/views"], "platforms": {"web": "yes", "android": "yes", "tui": "yes", "mcp": "yes"}, "marks": {"web": "/api/views", "tui": "PutView", "mcp": "list_views", "android": "/api/views"}, "notes": {"mcp": "view argument on the viewing tools; which View a screen shows is that screen's own choice"}, "e2e": {"core": ["TestFlowViews"], "web": ["a View narrows the list, stays in the URL and shows what it hides"], "tui": ["TestTUIViews"], "mcp": ["TestFlowViews"], "android": ["viewNarrowsTheList"]}},
   {
    "id": "project-rename",
    "title": "Rename a project (merging onto an existing name)",
