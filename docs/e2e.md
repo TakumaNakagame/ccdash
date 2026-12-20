@@ -80,6 +80,7 @@ A session does what its prompt says: every line starting with `@` is a step.
 | `@question <q>\|<opt>\|<opt>` | an AskUserQuestion dialog in the shape `screenAsk` reads; a digit answers |
 | `@mcp <tool> <json>` | a ccdash MCP tool call through `ccdash mcp` |
 | `@statusline <json>` | runs the `statusLine` command from settings.json with the status JSON on stdin (session, cwd, model, plus these fields), as Claude Code refreshes its status line |
+| `@screenshot <KB>` | a prompt with a picture of that size, plus Claude Code's own record of the request repeating it (the lines that used to blank the chat) |
 | `@sleep <duration>` | wait |
 | `@exit` | end the process after the turn (SessionEnd) |
 

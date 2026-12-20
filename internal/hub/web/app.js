@@ -5955,6 +5955,9 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
   // once stays without re-downloading megabytes on every update.
   const TAIL = tile ? 98304 : 393216; // a tile shows less; "older history" still loads more
   let entries = [], hasOlder = false, loadedBytes = 0, loadingOlder = false;
+  // Why the log is empty: not read yet, the read failed, or there is
+  // nothing (loaded: the collector answered about the transcript).
+  let loaded = false, loadErr = "";
   const tailURL = (bytes) => `/api/sessions/${encodeURIComponent(sid)}/transcript?mode=tail&bytes=${bytes}`;
   // Outside senders' inputs (markSenders). fresh: the transcript was just
   // re-read; otherwise only while one is still unmatched. True when a
@@ -6336,7 +6339,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
       const fromBottom = scroller.scrollHeight - scroller.scrollTop;
       entries = decodeEntries(t.data);
       loadedBytes = full ? stat.size : want;
-      hasOlder = !full;
+      hasOlder = !full && !t.whole;
       items = parseTranscript(entries);
       markSenders(items, senderInputs);
       loadingOlder = false;
@@ -6346,6 +6349,20 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
       loadingOlder = false;
       toast(e.message);
       render(false);
+    }
+  }
+
+  // backfill widens a window that shows nothing until it does. A collector
+  // older than v1.9.0 sends the plain end of the file, which one screenshot
+  // (or Claude Code's own records of it) can fill on its own.
+  async function backfill(size) {
+    while (!items.length && hasOlder) {
+      const want = loadedBytes * 4, full = want >= size;
+      const t = await d.get(full ? `/api/sessions/${encodeURIComponent(sid)}/transcript?mode=full` : tailURL(want));
+      entries = decodeEntries(t.data);
+      loadedBytes = full ? size : want;
+      hasOlder = !full && !t.whole;
+      items = parseTranscript(entries);
     }
   }
 
@@ -6429,7 +6446,9 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     pendingSends = pendingSends.filter((p) => Date.now() - p.at < 120000);
     for (const p of pendingSends) nodes.push(keep("p" + p.at + p.text, () => h("div", { class: "bubble user pending" }, p.text)));
     if (!nodes.length && !decisionOnly) {
-      const msg = ptyKey && !sid ? T("claude を起動しました。メッセージを送って始めましょう。") : T("まだメッセージがありません。");
+      const msg = ptyKey && !sid ? T("claude を起動しました。メッセージを送って始めましょう。")
+        : loadErr ? T("会話を取得できませんでした（{0}）。自動でやり直しています。", loadErr)
+        : !loaded ? T("読み込み中…") : T("まだメッセージがありません。");
       nodes.push(keep("e" + msg, () => h("div", { class: "empty" }, msg)));
     }
     if (session?.status === "active") {
@@ -6541,6 +6560,13 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
   }
 
   async function poll() {
+    try { await pollOnce(); } catch (e) {
+      // Nothing on screen yet: say the read failed instead of "no messages".
+      if (!items.length && e.status !== 401) { loadErr = e.message || String(e); render(false); }
+      throw e;
+    }
+  }
+  async function pollOnce() {
     const [sessions, ptys, aps] = await Promise.all([
       sharedGet(id, "/api/sessions").then((x) => x || []),
       sharedGet(id, "/pty/").then((x) => x || []).catch(() => []),
@@ -6640,7 +6666,14 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
 
     // transcript
     if (sid) {
-      const stat = await d.get(`/api/sessions/${encodeURIComponent(sid)}/transcript?mode=stat`).catch(() => null);
+      const stat = await d.get(`/api/sessions/${encodeURIComponent(sid)}/transcript?mode=stat`).catch((e) => {
+        // No transcript yet (an older collector says 500 for a missing file)
+        // is an empty chat; anything else is a failed read.
+        const none = e.status === 404 || (e.status === 500 && /no such file/.test(e.message));
+        loadErr = none ? "" : e.message || String(e);
+        loaded = loaded || none;
+        return null;
+      });
       const sig = stat ? `${stat.mtime}/${stat.size}` : "";
       if (sig && sig !== lastStat) {
         const stick = atBottom() || !items.length;
@@ -6651,9 +6684,12 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
           // poll: start the window over from the tail.
           entries = fresh;
           loadedBytes = TAIL;
-          hasOlder = stat.size > TAIL;
+          hasOlder = !t.whole && stat.size > TAIL;
         }
         items = parseTranscript(entries);
+        await backfill(stat.size);
+        loaded = true;
+        loadErr = "";
         lastStat = sig; // only once read: a failed read is tried again
         await loadSenders(true);
         const users = items.filter((x) => x.kind === "user").map((x) => x.text);
@@ -6740,6 +6776,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     paintStatus();
   }
 
+  render(false); // 読み込み中… until the first read is back
   every(tile ? 3000 : 1500, poll, bucket);
   if (!tile) autoFocus(input);
   return {

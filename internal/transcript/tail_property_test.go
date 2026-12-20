@@ -16,8 +16,8 @@ import (
 // TestLoadTailIsASuffix: the right pane reads only the end of a transcript
 // (LoadTail, for the 30 MB ones); whatever the budget, what it returns is
 // exactly the end of what a full Load returns — no message cut in half,
-// none invented, none reordered. (A budget shorter than the last record
-// returns nothing rather than half of it.)
+// none invented, none reordered, and never nothing while there is
+// something (a budget shorter than the last record returns that record).
 func TestLoadTailIsASuffix(t *testing.T) {
 	dir := t.TempDir()
 	f := func(seed int64) bool {
@@ -50,7 +50,7 @@ func TestLoadTailIsASuffix(t *testing.T) {
 			return false
 		}
 		if len(tail) == 0 {
-			return true // a budget shorter than the last record gives nothing, by design
+			return len(all) == 0
 		}
 		return reflect.DeepEqual(tail, all[len(all)-len(tail):])
 	}

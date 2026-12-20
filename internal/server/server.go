@@ -1488,6 +1488,10 @@ type transcriptEnvelope struct {
 	Mtime string `json:"mtime"`
 	Size  int64  `json:"size"`
 	Data  string `json:"data,omitempty"`
+	// Whole: a tail that holds everything there is to show, so a client
+	// offers no older history. Absent = there is more, or the collector is
+	// older than the field.
+	Whole bool `json:"whole,omitempty"`
 }
 
 // handleAPITranscript serves tail/full/stat reads of a session's transcript.
@@ -1512,6 +1516,11 @@ func (s *Server) handleAPITranscript(w http.ResponseWriter, r *http.Request) {
 	switch mode {
 	case "stat":
 		fi, err := os.Stat(sess.TranscriptPath)
+		if os.IsNotExist(err) {
+			// Not written yet: nothing to show, which is not a failed read.
+			http.NotFound(w, r)
+			return
+		}
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -1536,7 +1545,7 @@ func (s *Server) handleAPITranscript(w http.ResponseWriter, r *http.Request) {
 				budget = n
 			}
 		}
-		data, mtime, size, err := transcript.TailBytes(sess.TranscriptPath, budget)
+		tail, err := transcript.ReadTail(sess.TranscriptPath, budget)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -1545,13 +1554,16 @@ func (s *Server) handleAPITranscript(w http.ResponseWriter, r *http.Request) {
 		// machine reader that wants "the latest few messages").
 		if v := r.URL.Query().Get("lines"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				data = transcript.LastLines(data, n)
+				last := transcript.LastLines(tail.Data, n)
+				tail.Whole = tail.Whole && len(last) == len(tail.Data)
+				tail.Data = last
 			}
 		}
 		writeOK(w, transcriptEnvelope{
-			Mtime: mtime.UTC().Format(time.RFC3339Nano),
-			Size:  size,
-			Data:  base64.StdEncoding.EncodeToString(data),
+			Mtime: tail.Mtime.UTC().Format(time.RFC3339Nano),
+			Size:  tail.Size,
+			Data:  base64.StdEncoding.EncodeToString(tail.Data),
+			Whole: tail.Whole,
 		})
 	default:
 		http.Error(w, "unknown mode (want tail, full, or stat)", http.StatusBadRequest)
