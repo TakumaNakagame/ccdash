@@ -1571,7 +1571,7 @@ async function devicePage(opts = {}) {
     tabs,
     h("div", { class: "row", style: "margin-bottom:8px" }, h("label", { class: "search grow" }, icon("search"), filter), orderBtn, liftBtn, archBtn),
     treeNote, selBar, list, more, settingsBox,
-    one ? h("details", { class: "settings-box" }, h("summary", {}, T("統括の設定")), orchDefaultsSection(one)) : null));
+    one ? h("details", { class: "orch-settings-box" }, h("summary", {}, T("統括の設定")), orchDefaultsSection(one)) : null));
 
   let last = null, tab = loadTab(one || ALL_HOSTS), limit = 100, briefs = {}, briefsAt = 0, shownTab = null;
   const render = () => {

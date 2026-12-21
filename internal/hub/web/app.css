@@ -388,8 +388,8 @@ pre.bang-cmd { white-space: pre-wrap; word-break: break-all; background: var(--t
 .summary-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; }
 .summary-card summary { padding: 6px 12px; cursor: pointer; font-weight: 600; color: var(--muted); }
 .summary-card > div { padding: 8px 12px; border-top: 1px solid var(--line); white-space: pre-wrap; }
-.settings-box { margin-top: 24px; }
-.settings-box summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+.settings-box, .orch-settings-box { margin-top: 24px; }
+.settings-box summary, .orch-settings-box summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
 .btn.on { background: var(--chip); border-color: var(--muted); }
 .bell { margin-right: 8px; }
 #me > span { display: inline-flex; align-items: center; gap: 6px; }
