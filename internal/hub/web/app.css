@@ -1352,3 +1352,8 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #login
 }
 .orch-rail-picks { display: flex; gap: 6px; padding: 0 6px 8px; }
 .orch-rail-picks .rail-pick { flex: 1; max-width: none; min-width: 0; }
+/* 統括 page: セッション検索, and the working beam on the rail (as on .item). */
+.orch-rail-search { margin: 0 6px 8px; }
+.rail-row.working, .rail-entry.working { position: relative; }
+.rail-row.working:not(.on) { background: linear-gradient(90deg, color-mix(in srgb, #a78bfa 7%, transparent), transparent 60%); }
+.rail-row.working .beam { padding: 1.5px; }

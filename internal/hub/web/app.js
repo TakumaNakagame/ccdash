@@ -5903,7 +5903,9 @@ function orchRail(rows, { inView = () => true, inViewProject = () => true } = {}
 // railGroups lays out one accordion: group "" = by day (今日 / 昨日 /
 // それより前) or "status" (childGroup's four), order "" = last activity or
 // "created" = first seen, newest first, pins first in each group. The
-// last group (それより前 / 終わり) starts folded.
+// last group (それより前 / 終わり) starts folded — but a folded group still
+// shows its newest RAIL_PEEK rows (peek), and one that is the accordion's
+// only group isn't folded at all: an open project never shows nothing.
 function railGroups(rows, group, order, now = Date.now()) {
   const t = (v) => (v ? new Date(v).getTime() : 0);
   const at = (s) => order === "created" ? t(s.first_seen) : (t(s.last_activity) || t(s.last_seen) || t(s.first_seen));
@@ -5922,7 +5924,43 @@ function railGroups(rows, group, order, now = Date.now()) {
       { key: "earlier", label: T("それより前"), rows: sorted.filter((s) => at(s) < yesterday), folded: true },
     ];
   }
-  return defs.filter((g) => g.rows.length);
+  const out = defs.filter((g) => g.rows.length);
+  if (out.length === 1) out[0].folded = false;
+  for (const g of out) g.peek = g.folded ? Math.min(RAIL_PEEK, g.rows.length) : g.rows.length;
+  return out;
+}
+const RAIL_PEEK = 3;
+
+// railSearch: the rows whose title, ref, #number, project, path or host
+// holds every word of q (case-insensitive), newest first. "" = none.
+// text(s) is what is searched (the page passes the shown title and ref).
+function railSearch(rows, q, text = (s) => `${s.title || ""} ${s.ref || ""}`) {
+  const words = (q || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const t = (v) => (v ? new Date(v).getTime() : 0);
+  const at = (s) => t(s.last_activity) || t(s.last_seen) || t(s.first_seen);
+  return rows.filter((s) => {
+    const hay = `${text(s)} #${s.num || ""} ${s.project || ""} ${s.cwd || ""} ${s._devName || ""} ${s.session_id || ""}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  }).sort((a, b) => at(b) - at(a));
+}
+
+// orchLinkTarget: where a link clicked on the 統括 page should go so the
+// page stays — a session's chat (#/d/<dev>/s/<sid>, as a hash or a full
+// URL of this portal, base = the page's URL) becomes #/o/<dev>/<sid>.
+// "" = leave the link alone (another site, a diff, a terminal, a host page).
+function orchLinkTarget(href, base) {
+  if (!href) return "";
+  let hash = "";
+  if (href.startsWith("#")) hash = href;
+  else {
+    let u, b;
+    try { u = new URL(href, base); b = new URL(base); } catch { return ""; }
+    if (u.origin !== b.origin || u.pathname !== b.pathname) return "";
+    hash = u.hash;
+  }
+  const m = /^#\/d\/([^/]+)\/s\/([^/?#]+)\/?$/.exec(hash);
+  return m ? `#/o/${m[1]}/${m[2]}` : "";
 }
 
 // railCounts: 判断待ち / 作業中 / 報告あり / 終わり over rows.
@@ -6005,6 +6043,11 @@ function orchRailView(mount, bucket) {
   groupSel.addEventListener("change", pick);
   orderSel.addEventListener("change", pick);
   const digest = h("div", { class: "orch-digest", hidden: true });
+  // セッション検索 (every session the rail knows, in the View): while it
+  // holds text the accordions give way to a flat list of hits.
+  const search = h("input", { type: "search", placeholder: T("セッションを検索（タイトル・#番号・プロジェクト・パス）"), "aria-label": T("セッションを検索") });
+  search.addEventListener("input", () => render());
+  search.addEventListener("keydown", (e) => { if (e.key === "Escape" && search.value) { search.value = ""; render(); } });
   const list = h("div", { class: "orch-rail" }, h("div", { class: "empty" }, T("読み込み中…")));
   const more = new Set(); // group keys shown past RAIL_CAP
   const unfold = new Set(); // folded groups opened by hand
@@ -6015,18 +6058,21 @@ function orchRailView(mount, bucket) {
     body.append(h("div", { class: "actions" }, h("button", { class: "btn" }, T("閉じる"))));
   }) }, icon("settings"));
   mount.append(h("div", { class: "orch-rail-head" }, h("h1", { class: "grow" }, T("統括")), setBtn),
-    h("div", { class: "orch-rail-picks" }, groupSel, orderSel), digest, list);
+    h("div", { class: "orch-rail-picks" }, groupSel, orderSel),
+    h("label", { class: "search orch-rail-search" }, icon("search"), search), digest, list);
 
   const rowOf = (s, multi) => {
     const needs = needsOperator(s);
     const word = needs ? T("要対応") : s.status === "active" ? T("作業中") : s.status === "idle" ? T("待機中") : T("停止");
     const on = cur.id === s._dev && cur.sid === s.session_id;
-    return h("a", { class: "rail-row" + (on ? " on" : ""), href: orchHref(s) },
+    const working = s.status === "active";
+    return h("a", { class: "rail-row" + (on ? " on" : "") + (working ? " working" : ""), href: orchHref(s) },
       h("span", { class: "sdot", style: `--c:${sessionColorOf(s)}` }),
       h("span", { class: "ref mono" }, sref(s, s._dev)),
       h("span", { class: "t" }, sessionTitle(s)),
       multi ? h("span", { class: "muted small" }, s._devName) : null,
-      h("span", { class: "w small" + (needs ? " warn" : "") }, word));
+      h("span", { class: "w small" + (needs ? " warn" : "") }, word),
+      working ? beamEl() : null);
   };
   const groupsOf = (key, rows, multi) => {
     const out = [];
@@ -6035,7 +6081,12 @@ function orchRailView(mount, bucket) {
       const folded = g.folded && !unfold.has(gk);
       out.push(h("button", { type: "button", class: "rail-gh" + (g.key === "needs" ? " warn" : ""), "aria-expanded": String(!folded),
         onclick: () => { folded ? unfold.add(gk) : unfold.delete(gk); render(); } }, `${g.label} ${g.rows.length}`));
-      if (folded) continue;
+      if (folded) {
+        // Folded, not empty: the newest few, and the rest behind a button.
+        out.push(...g.rows.slice(0, g.peek).map((s) => rowOf(s, multi)));
+        if (g.rows.length > g.peek) out.push(h("button", { type: "button", class: "rail-more", onclick: () => { unfold.add(gk); render(); } }, T("ほか {0} 件を表示", g.rows.length - g.peek)));
+        continue;
+      }
       const cap = more.has(gk) ? g.rows.length : RAIL_CAP;
       out.push(...g.rows.slice(0, cap).map((s) => rowOf(s, multi)));
       if (g.rows.length > cap) out.push(h("button", { type: "button", class: "rail-more", onclick: () => { more.add(gk); render(); } }, T("さらに {0}", g.rows.length - cap)));
@@ -6050,26 +6101,33 @@ function orchRailView(mount, bucket) {
       "aria-label": open ? T("たたむ") : T("開く"), onclick: (e) => { e.preventDefault(); setOrchOpen(key, !open); render(); } }) : h("span", { class: "rail-chev none" });
     const badge = kind === "global" ? h("span", { class: "orch-badge global" }, T("全体"))
       : kind === "project" ? h("span", { class: "orch-badge pj", style: `--pc:${color}` }, "PJ") : h("span", { class: "rail-gut", style: `--pc:${color}` });
-    const head = h(s ? "a" : "div", { class: `rail-entry ${kind}` + (on ? " on" : ""), style: color ? `--pc:${color}` : null, href: s ? orchHref(s) : null,
+    const working = !!s && s.status === "active";
+    const head = h(s ? "a" : "div", { class: `rail-entry ${kind}` + (on ? " on" : "") + (working ? " working" : ""), style: color ? `--pc:${color}` : null, href: s ? orchHref(s) : null,
       onclick: s ? null : () => { setOrchOpen(key, !open); render(); } },
       chev, badge, h("span", { class: "nm" }, label), ref ? h("span", { class: "ref mono" }, ref) : null,
       multi && s ? h("span", { class: "muted small" }, s._devName) : null,
-      h("span", { class: "sp" }), n ? h("span", { class: "chip warnfill" }, n) : rows ? h("span", { class: "muted small" }, rows.length) : null);
+      h("span", { class: "sp" }), n ? h("span", { class: "chip warnfill" }, n) : rows ? h("span", { class: "muted small" }, rows.length) : null,
+      working ? beamEl() : null);
     return [head, open && rows ? h("div", { class: "rail-acc", style: color ? `--pc:${color}` : null }, rows.length ? groupsOf(key, rows, multi) : h("div", { class: "muted small rail-empty" }, T("セッションはありません"))) : null];
   };
 
   const digestOf = (rail, sel) => {
     if (!sel) return null;
+    // The global orchestrator and a project one show the same box (the
+    // project one's): four numbers — over every session in the View for
+    // the global one, over its project for a project one.
+    let rows, scope;
     if (sel.role === ROLE_ORCH) {
-      const line = (label, color, rows) => { const c = railCounts(rows); return h("div", { class: "dg-row" }, h("span", { class: "rail-gut", style: `--pc:${color}` }), h("span", { class: "dg-l" }, label), h("span", { class: "dg-n" }, h("span", { class: c.needs ? "warn-t" : "muted" }, T("判断待ち {0}", c.needs)), h("span", { class: "muted" }, T("作業中 {0}", c.working)), h("span", { class: "muted" }, T("報告 {0}", c.reported)))); };
-      return [h("div", { class: "dg-head" }, h("strong", {}, T("いま")), h("span", { class: "muted small" }, T("プロジェクトごと"))),
-        ...rail.projOrchs.map(({ o, rows }) => line(T("{0}の統括", o.project), projectColorOf(o.project, o.project_color), rows)),
-        line(T("統括の無いプロジェクト"), "var(--muted)", [...rail.noOrch.flatMap((p) => p.rows), ...rail.loose])];
+      rows = [...rail.projOrchs.flatMap((x) => x.rows), ...rail.noOrch.flatMap((p) => p.rows), ...rail.loose];
+      scope = T("全体");
+    } else {
+      const po = rail.projOrchs.find((x) => x.o === sel);
+      if (!po) return null;
+      rows = po.rows;
+      scope = T("{0}の統括の下", po.o.project);
     }
-    const po = rail.projOrchs.find((x) => x.o === sel);
-    if (!po) return null;
-    const c = railCounts(po.rows);
-    return [h("div", { class: "dg-head" }, h("strong", {}, T("いま")), h("span", { class: "muted small" }, T("{0}の統括の下", po.o.project))),
+    const c = railCounts(rows);
+    return [h("div", { class: "dg-head" }, h("strong", {}, T("いま")), h("span", { class: "muted small" }, scope)),
       h("div", { class: "dg-stats" }, h("span", {}, h("b", { class: "warn-t" }, c.needs), T(" 判断待ち")), h("span", {}, h("b", {}, c.working), T(" 作業中")), h("span", {}, h("b", {}, c.reported), T(" 報告あり")), h("span", {}, h("b", {}, c.finished), T(" 終わり")))];
   };
 
@@ -6116,7 +6174,15 @@ function orchRailView(mount, bucket) {
       out.push(...entry({ key, kind: "plain", label: project, color: projectColorOf(project, rows.find((s) => s.project_color)?.project_color), rows, multi, open: key === curKey || opened.has(key) }));
     }
     if (rail.loose.length) out.push(...entry({ key: "p:", kind: "plain", label: T("プロジェクトなし"), color: "var(--line)", rows: rail.loose, multi, open: curKey === "p:" || opened.has("p:") }));
-    list.replaceChildren(...out.flat().filter(Boolean));
+    const q = search.value.trim();
+    if (q) {
+      const pool = [...rail.globals, ...rail.projOrchs.flatMap((x) => [x.o, ...x.rows]), ...rail.noOrch.flatMap((p) => p.rows), ...rail.loose];
+      const hits = railSearch(pool, q, (s) => `${sessionTitle(s)} ${sref(s, s._dev)}`);
+      const capped = more.has("\tsearch") ? hits : hits.slice(0, 50);
+      list.replaceChildren(h("div", { class: "rail-h" }, T("検索結果 {0}", hits.length)),
+        ...(hits.length ? capped.map((s) => rowOf(s, multi)) : [h("div", { class: "muted small rail-empty" }, T("見つかりません"))]),
+        hits.length > capped.length ? h("button", { type: "button", class: "rail-more", onclick: () => { more.add("\tsearch"); render(); } }, T("さらに {0}", hits.length - capped.length)) : "");
+    } else list.replaceChildren(...out.flat().filter(Boolean));
     // The page alone (a phone): the last orchestrator's digest, else the first global one.
     if (!sel && !cur.sid) {
       let last = ""; try { last = localStorage.getItem(orchLastKey) || ""; } catch {}
@@ -6320,7 +6386,7 @@ async function chatPage(id, { sid, key, orch = false }) {
   // An orchestrator's chat (or any session with children) gets the
   // 子セッション pane; its toggle sits in the chat's bar.
   const kids = sid ? kidsPane(id, sid, cleanup, { noGlobal: orch }) : null;
-  const v = chatView(id, { sid, key, headerExtra: [kids?.button, sid ? orchEffortChip(id, sid) : null] });
+  const v = chatView(id, { sid, key, orch, headerExtra: [kids?.button, sid ? orchEffortChip(id, sid) : null] });
   mainMount.append(v.el);
   cleanup.push(v.destroy);
 }
@@ -6352,7 +6418,7 @@ function sharedGet(id, path, ttl = 1200) {
 // through the routes the chat uses; like a grid tile it becomes "seen" only
 // once engaged (clicked / focused), never by being listed.
 // headerExtra: nodes the page adds to the full chat's bar.
-function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceName: devName = "", headerExtra = null }) {
+function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceName: devName = "", headerExtra = null, orch = false }) {
   const tile = compact || decisionOnly; // one of many on screen
   const bucket = [];
   const d = dev(id);
@@ -7035,7 +7101,9 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     titleEl.classList.toggle("titling", session?.title_status === "running");
     titleEl.style.setProperty("--sess", session ? sessionColorOf(session) : sessionColor(sid));
     if (!tile) {
-      crumbs({ text: T("ホーム"), href: "#/" }, { text: name, href: `#/d/${id}` }, { text: title });
+      // From the 統括 page the way back is the 統括 page, not the host's list.
+      if (orch) crumbs({ text: T("ホーム"), href: "#/" }, { text: T("統括"), href: "#/o" }, { text: title });
+      else crumbs({ text: T("ホーム"), href: "#/" }, { text: name, href: `#/d/${id}` }, { text: title });
       // Full screen (the phone app's usual view): the light runs round the
       // header while Claude is mid-turn, like a tile's frame.
       setBeam(bar, session?.status === "active");
@@ -8598,6 +8666,17 @@ function installListFold() {
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkUpdate(); badgeTick(); pollRestartMark(); } });
   window.addEventListener("hashchange", () => { noteHash(); navigate(); });
+  // On the 統括 page a link to a session's chat (the 子セッション pane, a
+  // ccdash URL in a reply, a dialog) opens it here, not in the session list.
+  document.addEventListener("click", (e) => {
+    if (!location.hash.startsWith("#/o") || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest?.("a[href]");
+    if (!a) return;
+    const to = orchLinkTarget(a.getAttribute("href"), location.href);
+    if (!to) return;
+    e.preventDefault();
+    if (location.hash !== to) location.hash = to;
+  }, true);
   for (const sp of document.querySelectorAll("[data-icon]")) sp.replaceWith(icon(sp.dataset.icon));
   installSheet();
   $("#navback").append(icon("chevron"));
