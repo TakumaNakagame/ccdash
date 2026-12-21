@@ -224,6 +224,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/dir", wrap(s.handleAPIProjectDir))
 	s.mux.HandleFunc("POST /api/sessions/{id}/role", wrap(s.handleAPIRole))
 	s.mux.HandleFunc("POST /api/projects/orchestrator", wrap(s.handleAPIProjectOrchestrator))
+	s.mux.HandleFunc("GET /api/orchestrator-defaults", wrap(s.handleAPIOrchDefaults))
+	s.mux.HandleFunc("POST /api/orchestrator-defaults", wrap(s.handleAPIOrchDefaultsSet))
 	s.mux.HandleFunc("GET /api/brief-common", wrap(s.handleAPIBriefCommon))
 	s.mux.HandleFunc("PUT /api/brief-common", wrap(s.handleAPIBriefCommonSet))
 	s.mux.HandleFunc("GET /api/start-info", senderRead(s.handleAPIStartInfo))

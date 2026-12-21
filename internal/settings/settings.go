@@ -167,7 +167,11 @@ type Settings struct {
 	OrchestratorDeny   string
 	OrchestratorModel  string
 	OrchestratorEffort string
-	OrchestratorPrompt string
+	// ProjectOrchestratorEffort is the effort of a project orchestrator
+	// whose project names none (0019); OrchestratorEffort is the global
+	// orchestrator's.
+	ProjectOrchestratorEffort string
+	OrchestratorPrompt        string
 }
 
 // OrchestratorDenyDefault is the tools an orchestrator starts without: the
@@ -311,6 +315,7 @@ const (
 	keyOrchDeny         = "orchestrator_deny"
 	keyOrchModel        = "orchestrator_model"
 	keyOrchEffort       = "orchestrator_effort"
+	keyProjOrchEffort   = "project_orchestrator_effort"
 	// KeyOrchestratorPrompt is written by `ccdash brief orchestrator`.
 	KeyOrchestratorPrompt = "orchestrator_prompt"
 	// KeyAutoArchiveLast is bookkeeping, not a preference: the local date
@@ -345,12 +350,13 @@ func Defaults() Settings {
 		AutoUpdate:    "off",
 		Language:      "auto",
 
-		AutoArchiveDays:    7,
-		AutoContinue:       true,
-		AutoTitle:          true,
-		HideHeadless:       true,
-		OrchestratorDeny:   OrchestratorDenyDefault,
-		OrchestratorEffort: "low",
+		AutoArchiveDays:           7,
+		AutoContinue:              true,
+		AutoTitle:                 true,
+		HideHeadless:              true,
+		OrchestratorDeny:          OrchestratorDenyDefault,
+		OrchestratorEffort:        "low",
+		ProjectOrchestratorEffort: "low",
 	}
 }
 
@@ -446,6 +452,13 @@ func loadPairs(out *Settings) []loadPair {
 				out.OrchestratorEffort = ""
 			} else if ValidEffort(v) {
 				out.OrchestratorEffort = v
+			}
+		}},
+		{keyProjOrchEffort, func(v string) {
+			if v == effortDefault {
+				out.ProjectOrchestratorEffort = ""
+			} else if ValidEffort(v) {
+				out.ProjectOrchestratorEffort = v
 			}
 		}},
 		{KeyOrchestratorPrompt, func(v string) {
@@ -742,7 +755,8 @@ func AllSpecs() []Spec {
 		{Key: keyConnCheckCmd, Label: "Connection check command", Help: "How Continue after a lost connection tells the network is back: a shell command (login shell, 10 s) that exits 0 when it is, e.g. one that checks your VPN. Empty = an HTTPS request to Claude Code's API host (ANTHROPIC_BASE_URL, else api.anthropic.com) gets any answer. Can only be changed on this machine (not in remote mode, not from the hub).", Kind: KindString},
 		{Key: keyOrchDeny, Label: "Orchestrator: tools taken away", Help: "Tools a session with an orchestrator role starts without (claude --disallowedTools), separated by spaces — so it hands work to other sessions instead of doing it. Applied whenever ccdash starts or resumes such a session; a running one picks a change up at its next restart. Empty = take nothing away.", Kind: KindString},
 		{Key: keyOrchModel, Label: "Orchestrator: model", Help: "Model for sessions with an orchestrator role, on every start AND resume by ccdash: an alias (fable, opus, sonnet, haiku) or a full model id. Empty = leave it to claude. A project can override it for its own orchestrator.", Kind: KindString},
-		{Key: keyOrchEffort, Label: "Orchestrator: effort", Help: "Reasoning effort for sessions with an orchestrator role, on every start and resume by ccdash. default = leave it to claude. A project can override it for its own orchestrator.", Kind: KindEnum, Options: append([]string{effortDefault}, Efforts...)},
+		{Key: keyOrchEffort, Label: "Orchestrator: effort", Help: "Reasoning effort for the global orchestrator (role orchestrator), on every start and resume by ccdash. default = leave it to claude.", Kind: KindEnum, Options: append([]string{effortDefault}, Efforts...)},
+		{Key: keyProjOrchEffort, Label: "Project orchestrator: effort", Help: "Reasoning effort for project orchestrators whose project sets none, on every start and resume by ccdash. default = leave it to claude. Orchestrator: effort above is the global orchestrator's.", Kind: KindEnum, Options: append([]string{effortDefault}, Efforts...)},
 		{Key: KeyOrchestratorPrompt, Label: "Orchestrator: your instructions", Help: "Your own rules for orchestrators, added after ccdash's role rules in the instructions every orchestrator gets at each start and resume (at most 700 characters: Claude Code cuts longer instructions). Several lines: `ccdash brief orchestrator --edit`. Can only be changed on this machine (not in remote mode, not from the hub). Empty = none.", Kind: KindString},
 		// System section (rendered under its own heading with the version;
 		// keep it last).
@@ -872,6 +886,11 @@ func Get(s Settings, key string) any {
 			return effortDefault
 		}
 		return s.OrchestratorEffort
+	case keyProjOrchEffort:
+		if s.ProjectOrchestratorEffort == "" {
+			return effortDefault
+		}
+		return s.ProjectOrchestratorEffort
 	case KeyOrchestratorPrompt:
 		return s.OrchestratorPrompt
 	}
@@ -1027,6 +1046,19 @@ func Set(ctx context.Context, st Store, s Settings, key string, value any) (Sett
 			return s, fmt.Errorf("orchestrator_effort: %q is not one of %s", e, strings.Join(Efforts, ", "))
 		}
 		s.OrchestratorEffort = e
+		value = e
+		if e == "" {
+			value = effortDefault
+		}
+	case keyProjOrchEffort:
+		e := value.(string)
+		if e == effortDefault {
+			e = ""
+		}
+		if !ValidEffort(e) {
+			return s, fmt.Errorf("project_orchestrator_effort: %q is not one of %s", e, strings.Join(Efforts, ", "))
+		}
+		s.ProjectOrchestratorEffort = e
 		value = e
 		if e == "" {
 			value = effortDefault

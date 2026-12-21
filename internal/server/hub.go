@@ -248,7 +248,7 @@ func (s *Server) tunnelHandler(local bool) http.Handler {
 }
 
 var (
-	hubReadRoute   = regexp.MustCompile(`^/api/(sessions|approvals|projects|usage|usage/sessions|sessions/[^/]+/(transcript|usage|statusline|brief|inputs)|tasks|tasks/[^/]+|brief-common|start-info|senders)$`)
+	hubReadRoute   = regexp.MustCompile(`^/api/(sessions|approvals|projects|usage|usage/sessions|sessions/[^/]+/(transcript|usage|statusline|brief|inputs)|tasks|tasks/[^/]+|brief-common|start-info|senders|orchestrator-defaults)$`)
 	hubSessionEdit = regexp.MustCompile(`^/api/(sessions/[^/]+/(archive|favorite|later|grid|color|title|group|project|parent|seen)|projects/(color|rename|order))$`)
 	// claude -p runs; summarize.KickoffTitles refuses them itself while
 	// summary_enabled is off.
@@ -267,7 +267,7 @@ var (
 	// An outside sender's label / colour (senders.go): the operator's
 	// edit. Adding one, its token and removing it are never on the hub.
 	hubSenderEdit = regexp.MustCompile(`^/api/senders/[a-z0-9][a-z0-9_-]{0,31}$`)
-	hubRoleEdit   = regexp.MustCompile(`^/api/(sessions/[^/]+/role|projects/orchestrator)$`)
+	hubRoleEdit   = regexp.MustCompile(`^/api/(sessions/[^/]+/role|projects/orchestrator|orchestrator-defaults)$`)
 	// A message between a parent and a child session on two machines
 	// (message.go) — for peers only, see hubAllowed.
 	hubMessage = regexp.MustCompile(`^/api/sessions/[^/]+/message$`)

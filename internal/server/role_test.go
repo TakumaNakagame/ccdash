@@ -373,6 +373,22 @@ func TestRoleRoute(t *testing.T) {
 		}
 	}
 
+	// The orchestrators' defaults (0019): read, set field by field, refuse a bad value.
+	if r := do(t, s, "GET", "/api/orchestrator-defaults", tok, nil); r.status != 200 || !strings.Contains(string(r.body), `"effort":"low"`) || !strings.Contains(string(r.body), `"project_effort":"low"`) {
+		t.Errorf("orchestrator defaults = %d %s", r.status, r.body)
+	}
+	if r := do(t, s, "POST", "/api/orchestrator-defaults", tok, []byte(`{"project_effort":"medium"}`)); r.status != 200 || !strings.Contains(string(r.body), `"effort":"low"`) || !strings.Contains(string(r.body), `"project_effort":"medium"`) {
+		t.Errorf("set project_effort = %d %s", r.status, r.body)
+	}
+	for _, bad := range []string{`{"effort":"huge"}`, `{"model":"--x"}`} {
+		if r := do(t, s, "POST", "/api/orchestrator-defaults", tok, []byte(bad)); r.status != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", bad, r.status)
+		}
+	}
+	if cfg, _ := settings.Load(ctx, d); cfg.ProjectOrchestratorEffort != "medium" || cfg.OrchestratorEffort != "low" {
+		t.Errorf("stored = %q / %q", cfg.OrchestratorEffort, cfg.ProjectOrchestratorEffort)
+	}
+
 	// Through the hub: the portal may (attach on), a peer device never.
 	for _, c := range []struct {
 		path, peer string
@@ -425,6 +441,13 @@ func TestHubAllowedRole(t *testing.T) {
 		{"POST", "/api/projects/orchestrator", "", on, true},
 		{"POST", "/api/projects/orchestrator", "", off, false},
 		{"POST", "/api/projects/orchestrator", "dev-A", on, false},
+		{"GET", "/api/orchestrator-defaults", "", off, true},
+		{"POST", "/api/orchestrator-defaults", "", on, true},
+		{"POST", "/api/orchestrator-defaults", "", off, false},
+		{"POST", "/api/orchestrator-defaults", "dev-A", on, false},
+		{"PUT", "/api/orchestrator-defaults", "", on, false},
+		{"PUT", "/api/settings/orchestrator_effort", "", on, false},
+		{"PUT", "/api/settings/project_orchestrator_effort", "", on, false},
 		// The orchestrator's settings stay unwritable, like every setting.
 		{"PUT", "/api/settings/orchestrator_prompt", "", on, false},
 		{"PUT", "/api/settings/orchestrator_deny", "", on, false},
@@ -517,5 +540,37 @@ func TestMessageBetweenOrchestrators(t *testing.T) {
 		if rec.Code != c.want {
 			t.Errorf("%s (%s) → %s through the hub = %d %s, want %d", c.from, c.hdr[tunnel.HeaderPeerID], c.to, rec.Code, rec.Body, c.want)
 		}
+	}
+}
+
+// TestRoleArgsEffortDefaults: the global orchestrator and the project
+// orchestrators take their own effort default; a project's own value and
+// the request still win (0019).
+func TestRoleArgsEffortDefaults(t *testing.T) {
+	cfg := settings.Defaults()
+	cfg.OrchestratorEffort, cfg.ProjectOrchestratorEffort = "high", "low"
+	effort := func(req ptyStartReq, rs roleStart) string {
+		args, err := roleArgs(req, cfg, rs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, a := range args {
+			if a == "--effort" {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+	if e := effort(ptyStartReq{}, roleStart{role: model.RoleOrchestrator}); e != "high" {
+		t.Errorf("global = %q, want high", e)
+	}
+	if e := effort(ptyStartReq{}, roleStart{role: model.RoleProjectOrchestrator, project: "web"}); e != "low" {
+		t.Errorf("project default = %q, want low", e)
+	}
+	if e := effort(ptyStartReq{}, roleStart{role: model.RoleProjectOrchestrator, project: "web", effort: "max"}); e != "max" {
+		t.Errorf("project override = %q, want max", e)
+	}
+	if e := effort(ptyStartReq{Effort: "medium"}, roleStart{role: model.RoleProjectOrchestrator}); e != "medium" {
+		t.Errorf("request = %q, want medium", e)
 	}
 }

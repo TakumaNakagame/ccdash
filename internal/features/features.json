@@ -646,6 +646,8 @@
    "routes": [
     "POST /api/sessions/{id}/role",
     "POST /api/projects/orchestrator",
+    "GET /api/orchestrator-defaults",
+    "POST /api/orchestrator-defaults",
     "POST /api/sessions/{id}/parent",
     "POST /api/sessions/{id}/children-seen",
     "GET /api/sessions/{id}/brief",

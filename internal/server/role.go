@@ -149,7 +149,13 @@ func roleArgs(req ptyStartReq, cfg settings.Settings, rs roleStart) ([]string, e
 	if m := pick(req.Model, rs.model, cfg.OrchestratorModel); m != "" && settings.ValidModel(m) {
 		args = append(args, "--model", m)
 	}
-	if e := pick(req.Effort, rs.effort, cfg.OrchestratorEffort); e != "" && settings.ValidEffort(e) {
+	// The global orchestrator and the project orchestrators have their own
+	// defaults (0019): the operator wants both quick, but may tune them apart.
+	def := cfg.OrchestratorEffort
+	if rs.role == model.RoleProjectOrchestrator {
+		def = cfg.ProjectOrchestratorEffort
+	}
+	if e := pick(req.Effort, rs.effort, def); e != "" && settings.ValidEffort(e) {
 		args = append(args, "--effort", e)
 	}
 	return args, nil
@@ -247,4 +253,71 @@ func (s *Server) handleAPIProjectOrchestrator(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeOK(w, map[string]string{"model": body.Model, "effort": body.Effort})
+}
+
+// orchDefaults is GET / POST /api/orchestrator-defaults (0019): the effort
+// the global orchestrator starts with, the default for project
+// orchestrators, and the model both use ("default" / "" = leave it to
+// claude). A person's edit like a role: attach-gated on the hub allowlist,
+// refused from another device, never an MCP tool — and not the generic
+// settings write, which stays off the hub allowlist.
+type orchDefaults struct {
+	Effort        string `json:"effort"`
+	ProjectEffort string `json:"project_effort"`
+	Model         string `json:"model"`
+}
+
+func orchDefaultsOf(cfg settings.Settings) orchDefaults {
+	d := orchDefaults{Effort: cfg.OrchestratorEffort, ProjectEffort: cfg.ProjectOrchestratorEffort, Model: cfg.OrchestratorModel}
+	if d.Effort == "" {
+		d.Effort = "default"
+	}
+	if d.ProjectEffort == "" {
+		d.ProjectEffort = "default"
+	}
+	return d
+}
+
+func (s *Server) handleAPIOrchDefaults(w http.ResponseWriter, r *http.Request) {
+	cfg, err := settings.Load(r.Context(), s.db)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeOK(w, orchDefaultsOf(cfg))
+}
+
+// handleAPIOrchDefaultsSet: POST /api/orchestrator-defaults with any of
+// effort / project_effort / model; a field left out stays as it is.
+func (s *Server) handleAPIOrchDefaultsSet(w http.ResponseWriter, r *http.Request) {
+	if !personOnly(w, r) {
+		return
+	}
+	var body struct {
+		Effort        *string `json:"effort"`
+		ProjectEffort *string `json:"project_effort"`
+		Model         *string `json:"model"`
+	}
+	if err := decodeJSONBody(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	cfg, err := settings.Load(r.Context(), s.db)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	for _, f := range []struct {
+		key string
+		v   *string
+	}{{"orchestrator_effort", body.Effort}, {"project_orchestrator_effort", body.ProjectEffort}, {"orchestrator_model", body.Model}} {
+		if f.v == nil {
+			continue
+		}
+		if cfg, err = settings.Set(r.Context(), s.db, cfg, f.key, strings.TrimSpace(*f.v)); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	writeOK(w, orchDefaultsOf(cfg))
 }
