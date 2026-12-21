@@ -628,6 +628,10 @@ type prefs struct {
 	NewFirst  string `json:"new_first"`
 	ListOrder string `json:"list_order"`
 	Lang      string `json:"lang"` // the portal's language: "" = the browser's, "ja", "en"
+	// The 統括 page's accordions (0019): rail_group "" = by date, "status";
+	// rail_order "" = last activity, "created" = first seen.
+	RailGroup string `json:"rail_group"`
+	RailOrder string `json:"rail_order"`
 }
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -659,7 +663,7 @@ func (h *Hub) handlePrefsPut(w http.ResponseWriter, r *http.Request) {
 	var p prefs
 	_ = json.Unmarshal([]byte(cur), &p)
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&p); err != nil {
-		http.Error(w, "want {theme, accent, new_first, list_order, lang}", http.StatusBadRequest)
+		http.Error(w, "want {theme, accent, new_first, list_order, lang, rail_group, rail_order}", http.StatusBadRequest)
 		return
 	}
 	if p.Theme != "" && p.Theme != "light" && p.Theme != "dark" {
@@ -680,6 +684,14 @@ func (h *Hub) handlePrefsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Lang != "" && p.Lang != "ja" && p.Lang != "en" {
 		http.Error(w, `lang must be "", "ja" or "en"`, http.StatusBadRequest)
+		return
+	}
+	if p.RailGroup != "" && p.RailGroup != "status" {
+		http.Error(w, `rail_group must be "" or "status"`, http.StatusBadRequest)
+		return
+	}
+	if p.RailOrder != "" && p.RailOrder != "created" {
+		http.Error(w, `rail_order must be "" or "created"`, http.StatusBadRequest)
 		return
 	}
 	p.Accent = strings.ToLower(p.Accent)

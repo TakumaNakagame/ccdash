@@ -388,8 +388,8 @@ pre.bang-cmd { white-space: pre-wrap; word-break: break-all; background: var(--t
 .summary-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; }
 .summary-card summary { padding: 6px 12px; cursor: pointer; font-weight: 600; color: var(--muted); }
 .summary-card > div { padding: 8px 12px; border-top: 1px solid var(--line); white-space: pre-wrap; }
-.settings-box { margin-top: 24px; }
-.settings-box summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+.settings-box, .orch-settings-box { margin-top: 24px; }
+.settings-box summary, .orch-settings-box summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
 .btn.on { background: var(--chip); border-color: var(--muted); }
 .bell { margin-right: 8px; }
 #me > span { display: inline-flex; align-items: center; gap: 6px; }
@@ -1283,3 +1283,72 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #login
 .restart-rows .muted { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn.danger.solid { background: var(--bad); border-color: var(--bad); color: var(--bg); font-weight: 600; }
 @media (pointer: coarse) { #restartmark, .restart-rows a { min-height: 40px; } }
+
+/* ---------- 統括 (#/o, docs/decisions/0019-orchestrator-home.md) ---------- */
+#orchlink { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; padding: 5px 14px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--panel); text-decoration: none; white-space: nowrap; }
+#orchlink:hover { border-color: var(--muted); }
+#orchlink.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+@media (max-width: 1023px) { header#top #orchlink { display: none; } }
+.split.orch-split { grid-template-columns: clamp(260px, 26%, 360px) minmax(0, 1fr); }
+.orch-rail-pane { border-right: 1px solid var(--line); background: var(--panel); padding: 10px 8px 24px; }
+.orch-rail-page { padding: 12px 8px 24px; }
+.orch-rail-head { display: flex; align-items: center; gap: 6px; padding: 0 6px 8px; }
+.orch-rail-head h1 { font-size: var(--fs-lg); margin: 0; }
+.rail-pick { max-width: 9.5em; padding-right: 4px; }
+.orch-digest { margin: 0 4px 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); display: grid; gap: 3px; font-size: var(--fs-sm); }
+.orch-digest .dg-head { display: flex; gap: 8px; align-items: baseline; }
+.orch-digest .dg-row { display: grid; grid-template-columns: 3px 1fr; column-gap: 8px; align-items: center; padding: 2px 0; }
+.orch-digest .dg-row .rail-gut { grid-row: span 2; height: 100%; min-height: 28px; }
+.orch-digest .dg-l { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orch-digest .dg-n { display: flex; gap: 10px; font-size: var(--fs-xs); flex-wrap: wrap; }
+.orch-digest .dg-stats { display: flex; gap: 12px; flex-wrap: wrap; }
+.orch-digest b { font-size: var(--fs-lg); }
+.warn-t { color: var(--warn); }
+.rail-h { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); padding: 10px 8px 4px; }
+.rail-entry { display: flex; align-items: center; gap: 6px; padding: 7px 8px; margin: 2px 0; border-radius: var(--r-md); border: 1px solid transparent; text-decoration: none; color: var(--text); cursor: pointer; line-height: 1.4; }
+.rail-entry:hover { background: var(--chip); }
+.rail-entry .nm { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-entry .ref { color: var(--muted); font-size: var(--fs-xs); }
+.rail-entry .sp { flex: 1; }
+.rail-entry.global { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+.rail-entry.project { border-left: 3px solid var(--pc); border-radius: 0 var(--r-md) var(--r-md) 0; }
+.rail-entry.on { background: color-mix(in srgb, var(--pc, var(--accent)) 14%, var(--panel)); border-color: color-mix(in srgb, var(--pc, var(--accent)) 55%, transparent); }
+.rail-entry.project.on { border-left-color: var(--pc); }
+.orch-badge { font-size: 10px; font-weight: 700; border-radius: 4px; padding: 0 5px; line-height: 16px; flex: none; }
+.orch-badge.global { background: var(--accent); color: var(--accent-text); }
+.orch-badge.pj { border: 1px solid var(--pc); color: var(--pc); line-height: 14px; }
+.rail-gut { width: 3px; height: 16px; border-radius: 2px; background: var(--pc); flex: none; }
+.chip.warnfill { background: var(--warn); color: var(--panel); font-weight: 700; }
+.rail-chev { flex: none; width: 18px; height: 18px; border: 0; background: none; padding: 0; position: relative; cursor: pointer; }
+.rail-chev::before { content: ""; position: absolute; left: 5px; top: 5px; width: 6px; height: 6px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
+.rail-chev.open::before { transform: rotate(45deg); border-color: var(--text); }
+.rail-chev.none::before { display: none; }
+.rail-acc { margin: 0 0 6px 10px; border-left: 3px solid var(--pc, var(--line)); background: color-mix(in srgb, var(--pc, var(--line)) 5%, transparent); padding: 2px 0 4px; }
+.rail-gh { display: block; width: 100%; text-align: left; border: 0; background: none; font: 600 var(--fs-xs)/1.4 var(--sans); color: var(--muted); padding: 6px 10px 2px 14px; cursor: pointer; }
+.rail-gh.warn { color: var(--warn); }
+.rail-gh[aria-expanded="false"]::after { content: " …"; }
+.rail-row { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 14px; text-decoration: none; color: var(--text); white-space: nowrap; overflow: hidden; line-height: 1.4; font-size: var(--fs-sm); }
+.rail-row:hover { background: var(--chip); }
+.rail-row.on { background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.rail-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rail-row .ref { color: var(--muted); font-size: var(--fs-xs); }
+.rail-row .w { color: var(--muted); flex: none; }
+.rail-row .w.warn { color: var(--warn); font-weight: 600; }
+.rail-row .sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.rail-more { border: 0; background: none; color: var(--muted); font-size: var(--fs-xs); padding: 3px 14px; cursor: pointer; }
+.rail-empty { padding: 4px 14px; }
+.chip.quick { border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); background: none; color: var(--ok); font-weight: 700; cursor: pointer; }
+.seg-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.seg-row .btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.orch-defaults { gap: 8px; margin: 6px 0 12px; }
+.orch-defaults .row { display: flex; align-items: center; gap: 8px; }
+.orch-defaults h3 { margin: 0; font-size: var(--fs-md); }
+@media (pointer: coarse) {
+  .rail-entry { min-height: 44px; }
+  .rail-row { min-height: 40px; }
+  .rail-gh, .rail-more { min-height: 36px; }
+  .rail-chev { width: 32px; height: 40px; }
+  .rail-chev::before { left: 12px; top: 16px; }
+}
+.orch-rail-picks { display: flex; gap: 6px; padding: 0 6px 8px; }
+.orch-rail-picks .rail-pick { flex: 1; max-width: none; min-width: 0; }
