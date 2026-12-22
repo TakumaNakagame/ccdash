@@ -26,7 +26,9 @@ export type Row = {
 export async function sessionOfKey(request: APIRequestContext, key: string): Promise<string> {
   let sid = "";
   await expect.poll(async () => {
-    const list: { key: string; pid: number }[] = await (await request.get(api("/pty/"))).json();
+    const r = await request.get(api("/pty/"));
+    if (!r.ok()) return ""; // the collector's rate limit: ask again
+    const list: { key: string; pid: number }[] = await r.json();
     const pid = list.find((e) => e.key === key)?.pid;
     sid = list.find((e) => e.pid === pid && !e.key.startsWith("pid-"))?.key ?? "";
     return sid;

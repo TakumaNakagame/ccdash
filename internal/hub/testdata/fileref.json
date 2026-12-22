@@ -1,0 +1,14 @@
+{
+  "like": {
+    "01-決裁資料.md": true, "構成図.svg": true, "/home/u/proj/local-llm/": true, "docs/": true, "main.go": true,
+    "main.go:42": true, "main.go:42:7": true, "main.go:10-20": true, "a/b.md#L12": true, "~/notes/a.md": true, "../x/a.md": true,
+    "functions/[[path]].js": true,
+    "v1.6.0": false, "1.5": false, "git status": false, "https://example.com/a.md": false, "$HOME/a.md": false, "*.md": false,
+    "Makefile": false, "a=b/c": false, "./": false, "": false
+  },
+  "prose": [
+    { "text": "資料はdocs/a.mdと /tmp/b/ にあります。", "refs": [[3, "docs/a.md"], [14, "/tmp/b/"]] },
+    { "text": "See internal/x.go:12.", "refs": [[4, "internal/x.go:12"]] },
+    { "text": "README.md を読む", "refs": [] }
+  ]
+}

@@ -132,6 +132,39 @@ func TestFileViewGates(t *testing.T) {
 	}
 }
 
+// TestFileResolve: the pane asks which paths of a reply exist; the gates
+// are the tree's.
+func TestFileResolve(t *testing.T) {
+	s, _ := fileFixture(t)
+	hub, local := s.tunnelHandler(false), s.tunnelHandler(true)
+	ask := func(h http.Handler, hdr string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/hub/fs/resolve", strings.NewReader(`{"session":"fv1","refs":["reports/","main.go:1",".env","nope.md","../outside.md"]}`))
+		if hdr != "" {
+			r.Header.Set(tunnel.HeaderPeerID, hdr)
+		}
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := ask(hub, ""); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"refs":[{"ref":"reports/","path":"reports","dir":true},{"ref":"main.go:1","path":"main.go","line":1}]}` {
+		t.Errorf("resolve = %d %s", w.Code, w.Body)
+	}
+	if w := ask(hub, "dev2"); w.Code != 403 {
+		t.Errorf("peer resolve = %d", w.Code)
+	}
+	if w := tunnelGet(hub, "/hub/fs/session?session=fv1", map[string]string{tunnel.HeaderPeerID: "dev2"}); w.Code != 403 {
+		t.Errorf("peer session files = %d", w.Code)
+	}
+	if w := tunnelGet(hub, "/hub/fs/session?session=fv1", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"files":[]`) {
+		t.Errorf("session files = %d %s", w.Code, w.Body)
+	}
+	cfg, _ := settings.Load(context.Background(), s.db)
+	_, _ = settings.Set(context.Background(), s.db, cfg, "file_view", "local")
+	if a, b := ask(hub, "").Code, ask(local, "").Code; a != 403 || b != 200 {
+		t.Errorf("file_view=local: hub %d local %d", a, b)
+	}
+}
+
 // TestAPIView: open_file's route checks the file and the target, and the
 // session row carries the record.
 func TestAPIView(t *testing.T) {

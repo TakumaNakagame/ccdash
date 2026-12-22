@@ -109,6 +109,17 @@ func TestFlowDeviceFilesThroughHub(t *testing.T) {
 	if b := get("/hub/fs/read?session=" + id + "&path=README.md"); !strings.Contains(b, "changed line") {
 		t.Errorf("file pane read: %s", tail(b, 500))
 	}
+	// Only what changed since the session began is its own.
+	now := time.Now().Add(time.Second)
+	if err := os.Chtimes(filepath.Join(s.work(), "README.md"), now, now); err != nil {
+		t.Fatal(err)
+	}
+	if b := get("/hub/fs/session?session=" + id); !strings.Contains(b, `"path":"README.md"`) {
+		t.Errorf("the session's own files lack the changed README.md: %s", tail(b, 500))
+	}
+	if code, b := h.do(http.MethodPost, dev+"/hub/fs/resolve", map[string]any{"session": id, "refs": []string{"README.md:2", "nope.md"}}); code != 200 || !strings.Contains(string(b), `"line":2`) || strings.Contains(string(b), "nope") {
+		t.Errorf("resolve: %d %s", code, b)
+	}
 	if b := get("/hub/git/diff?session=" + id); !strings.Contains(b, "changed line") {
 		t.Errorf("diff review: %s", tail(b, 500))
 	}

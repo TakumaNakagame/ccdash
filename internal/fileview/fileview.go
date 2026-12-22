@@ -94,6 +94,38 @@ func Open(cwd string) (Root, error) {
 	return r, nil
 }
 
+// System is the whole file system as a (broad) root, for one file outside
+// the working directory that the caller has already established the session
+// wrote itself (internal/sessfiles). Denied sees the full path.
+func System() Root { return Root{dir: "/", Broad: true} }
+
+// Look says whether rel is there and may be shown — inside the root, not
+// denied, a regular file or a directory — without opening it.
+func (r Root) Look(rel string) (dir bool, st fs.FileInfo, err error) {
+	rel, err = r.Rel(rel)
+	if err != nil {
+		return false, nil, err
+	}
+	if Denied(rel) != "" {
+		return false, nil, ErrDenied
+	}
+	real, err := r.resolve(rel)
+	if err != nil {
+		return false, nil, err
+	}
+	if Denied(real) != "" {
+		return false, nil, ErrDenied
+	}
+	st, err = os.Stat(filepath.Join(r.dir, filepath.FromSlash(real)))
+	if err != nil {
+		return false, nil, ErrNotFound
+	}
+	if !st.IsDir() && !st.Mode().IsRegular() {
+		return false, nil, ErrNotFile
+	}
+	return st.IsDir(), st, nil
+}
+
 // Dir is the resolved working directory.
 func (r Root) Dir() string { return r.dir }
 

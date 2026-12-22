@@ -1075,7 +1075,8 @@
      "TestFlowDeviceFilesThroughHub"
     ],
     "web": [
-     "the file pane lists the session's directory and opens a file"
+     "the file pane lists the session's directory and opens a file",
+     "the file pane opens on the session's own files, and paths in a reply open them"
     ],
     "mcp": [
      "TestFlowGetSessionAndOpenFile"

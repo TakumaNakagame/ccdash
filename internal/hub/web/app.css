@@ -1219,6 +1219,11 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #login
 .fv-row.denied:hover { background: none; }
 .fv-row .ic { width: 14px; height: 14px; flex: none; color: var(--muted); }
 .fv-msg { padding: 4px 10px; }
+.fv-lists { margin: 4px 8px 8px; }
+.fv-dir { padding: 0 10px 6px; overflow-wrap: anywhere; }
+.fv-at { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.fv-pick { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.fv-pick .btn { text-align: left; overflow-wrap: anywhere; white-space: normal; }
 .fv-body { min-width: 0; position: relative; }
 .fv-body[hidden] { display: none; }
 .fv-body .empty { padding: 28px 20px; }
