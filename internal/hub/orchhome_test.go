@@ -79,3 +79,35 @@ func TestOrchHome(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// TestAnswerPath: the routes after which a chat marks its session seen
+// (the operator answered from it) — and the ones it must not.
+func TestAnswerPath(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("node is needed in CI")
+		}
+		t.Skip("node not installed")
+	}
+	app, _ := webFS.ReadFile("web/app.js")
+	m := regexp.MustCompile(`(?m)^const ANSWER_PATH = .*$`).Find(app)
+	if m == nil {
+		t.Fatal("app.js has no ANSWER_PATH")
+	}
+	const runner = `
+const fs = require("fs");
+const ANSWER_PATH = new Function(fs.readFileSync(0, "utf8") + "; return ANSWER_PATH;")();
+const yes = ["/pty/abc/input", "/approvals/12/decide"];
+const no = ["/pty/abc/restart", "/pty/start", "/api/sessions/x/seen", "/pty/abc/input/x", "/approvals/12"];
+let bad = 0;
+for (const p of yes) if (!ANSWER_PATH.test(p)) { bad++; console.log("should match", p); }
+for (const p of no) if (ANSWER_PATH.test(p)) { bad++; console.log("should not match", p); }
+process.exit(bad ? 1 : 0);
+`
+	cmd := exec.Command(node, "-e", runner)
+	cmd.Stdin = bytes.NewReader(m)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
