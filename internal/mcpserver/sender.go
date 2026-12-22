@@ -36,6 +36,7 @@ func (s *Server) WithSender(name string) *Server {
 var senderDescriptions = map[string]string{
 	"start_session": "Start a new claude session on the operator's work machine for a job the operator asked you to hand over. The session is hosted by ccdash: the operator sees it live in the portal and the app, and it runs by itself. " +
 		"ccdash appends the operator's own notes to a non-empty prompt — a common one and one per project (answer language, git rules, what needs a confirmation…) — so don't repeat such cautions; notes in the result names what was appended, plain: true appends nothing. " +
+		"Every job runs in a folder of its own: pass workdir, a short name for the job (\"local-llm\"); ccdash makes the folder or git worktree under the project's directory and starts the session there. " +
 		"You become the session's parent (my_sessions lists it; ccdash shows your name on it) and the prompt is kept as its brief. Write the prompt as a complete request: what to do, why, what to report back. " +
 		"Waits up to ~10 s for claude to register and returns ref, session_id and url; pending: true (with started = the PTY key) when it isn't up yet, plus waiting_on when it stopped at a dialog the operator must answer in ccdash.",
 	"tell_session": "Send a message to a session you started (my_sessions lists them) — nobody else: add a fact, correct the request, ask how it is going. " +

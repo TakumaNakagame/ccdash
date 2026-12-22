@@ -821,8 +821,12 @@ async function deviceInfo(id) {
   return infoCache.get(id);
 }
 
+// homeDir: the directory a session's work belongs to — its base when it runs
+// in a work folder of its own (0020), else its cwd (Session.HomeDir).
+function homeDir(s) { return s.base_dir || s.cwd || ""; }
+
 function groupOf(s) {
-  return s.user_group || s.repo || base(s.cwd) || "(none)";
+  return s.user_group || base(s.base_dir) || s.repo || base(s.cwd) || "(none)";
 }
 
 // sessionColor: the session's automatic accent color — the same FNV-1a
@@ -1290,7 +1294,7 @@ function uniqueGroups(sessions, autoRepo) {
   for (const s of sessions) {
     if (s.user_group) user.add(s.user_group);
     else if (autoRepo) {
-      const g = s.repo || base(s.cwd);
+      const g = base(s.base_dir) || s.repo || base(s.cwd);
       if (g) auto.add(g);
     }
   }
@@ -1664,7 +1668,7 @@ async function devicePage(opts = {}) {
           ? projectHeader(s.project, projectColorOf(s.project, s.project_color), members,
             // The project's directory: where its most recent session works
             // (on that session's host; the dialog can switch hosts).
-            () => { const r = projectRecent(ordered, s.project); newSession(r._dev, { cwd: r.cwd, project: s.project }); },
+            () => { const r = projectRecent(ordered, s.project); newSession(r._dev, { cwd: homeDir(r), project: s.project }); },
             async (delta) => {
               // Each host keeps its own order: move the project on all of them.
               const hosts = [...new Set(members.map((x) => x._dev))];
@@ -2965,7 +2969,8 @@ function commonBrief(id) {
 function recentCwds(sessions) {
   const out = [];
   for (const s of [...(sessions || [])].sort((a, b) => new Date(b.last_seen) - new Date(a.last_seen))) {
-    if (s.cwd && !out.includes(s.cwd)) out.push(s.cwd);
+    const dir = homeDir(s);
+    if (dir && !out.includes(dir)) out.push(dir);
     if (out.length >= 40) break;
   }
   return out;
@@ -7876,7 +7881,7 @@ async function viewStart(hostId) {
   if (!v || v.rest || !v.projects.length) return null;
   const { sessions } = await allSessions();
   const last = sessions.filter((s) => v.projects.includes(s.project) && (!hostId || s._dev === hostId)).sort((a, b) => new Date(b.last_seen || 0) - new Date(a.last_seen || 0))[0];
-  return last ? { id: last._dev, cwd: last.cwd, project: last.project } : { id: hostId, project: v.projects[0] };
+  return last ? { id: last._dev, cwd: homeDir(last), project: last.project } : { id: hostId, project: v.projects[0] };
 }
 
 // moveProject moves a project's band one place past the next one on screen
@@ -8281,7 +8286,7 @@ async function taskNewSession(d, t) {
   if (t.project) {
     try {
       const ss = await dev(d.id).get("/api/sessions?archived=0");
-      cwd = ss.filter((s) => s.project === t.project && s.cwd).sort((a, b) => (b.last_seen || "").localeCompare(a.last_seen || ""))[0]?.cwd || "";
+      cwd = ss.filter((s) => s.project === t.project && s.cwd).sort((a, b) => (b.last_seen || "").localeCompare(a.last_seen || "")).map(homeDir)[0] || "";
     } catch {}
   }
   newSession(d.id, { cwd, project: t.project || "", prompt: T("{0} について、", taskRef(d, t)) });
