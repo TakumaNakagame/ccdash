@@ -424,6 +424,18 @@ func (r *Remote) ScheduleRestart(ctx context.Context, by string, timeout time.Du
 	return st, err
 }
 
+func (r *Remote) UpdateStatus(ctx context.Context) (model.UpdateState, error) {
+	var st model.UpdateState
+	err := r.doJSON(ctx, 10*time.Second, http.MethodGet, "/api/update", nil, nil, &st)
+	return st, err
+}
+
+func (r *Remote) StartUpdate(ctx context.Context, channel, by string) (model.UpdateState, error) {
+	var st model.UpdateState
+	err := r.doJSON(ctx, 15*time.Second, http.MethodPost, "/api/update", nil, map[string]string{"channel": channel, "by": by}, &st)
+	return st, err
+}
+
 func (r *Remote) RestartNow(ctx context.Context) error {
 	return r.doJSON(ctx, 10*time.Second, http.MethodPost, "/api/restart", nil, map[string]string{"when": model.RestartNow}, nil)
 }

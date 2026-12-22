@@ -908,15 +908,16 @@
     "web": "yes",
     "android": "yes",
     "tui": "yes",
-    "mcp": "n/a"
+    "mcp": "yes"
    },
    "marks": {
     "web": "/api/update",
     "tui": "selfupdate",
-    "android": "/api/update"
+    "android": "/api/update",
+    "mcp": "update_ccdash"
    },
    "notes": {
-    "mcp": "never a tool"
+    "mcp": "update_ccdash: this machine or another joined one (peer control access, the target's attach on)"
    },
    "e2e": {
     "web": [
@@ -931,6 +932,9 @@
     ],
     "android": [
      "updateDialogWithoutInstalling"
+    ],
+    "mcp": [
+     "TestFlowUpdateViaMCP"
     ]
    }
   },

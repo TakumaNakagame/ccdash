@@ -64,7 +64,7 @@ type peerRoute struct {
 // /api/projects/brief|dir) — they are input to every child session, so
 // only a logged-in person edits them, never a device token.
 var peerDeviceRoutes = []peerRoute{
-	{"GET", regexp.MustCompile(`^/api/(sessions|approvals|projects|usage|restart|start-info|login)$`), false},
+	{"GET", regexp.MustCompile(`^/api/(sessions|approvals|projects|usage|restart|start-info|login|update)$`), false},
 	{"GET", regexp.MustCompile(`^/api/sessions/[^/]+/transcript$`), false},
 	{"GET", regexp.MustCompile(`^/pty/?$`), false},
 	{"GET", regexp.MustCompile(`^/hub/(info|dirs)$`), false},
@@ -81,6 +81,9 @@ var peerDeviceRoutes = []peerRoute{
 	{"DELETE", regexp.MustCompile(`^/pty/[^/]+$`), true},
 	{"POST", regexp.MustCompile(`^/api/restart$`), true},
 	{"DELETE", regexp.MustCompile(`^/api/restart$`), true},
+	// update_ccdash: install the newest official release of stable / dev
+	// there, then restart once idle (the device checks attach).
+	{"POST", regexp.MustCompile(`^/api/update$`), true},
 }
 
 var peerProxyPath = regexp.MustCompile(`^/api/d/[^/]+(/.*)$`)

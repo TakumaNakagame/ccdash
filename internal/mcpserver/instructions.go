@@ -116,8 +116,8 @@ Tools — each description has the details:
   ref is not a SendMessage address) or tell_session; adopt_session / release_session change
   whose child a session is. You can't answer a child's approval or question: tell the
   operator its url.
-- stop_session, resume_session, schedule_restart (the collector, once idle): stop or
-  restart only when the operator asked, and tell them; never stop your own session.`)
+- stop_session, resume_session, schedule_restart (the collector, once idle), update_ccdash
+  (any host): only when the operator asked, and tell them; never stop your own session.`)
 	} else {
 		b.WriteString(`
 - my_sessions shows the sessions you are the parent of.`)
@@ -208,7 +208,7 @@ func orchestratorInstructions(role, project string, readOnly, multi, links bool,
 		b.WriteString(`
 Other tools (see their descriptions): overview, list_sessions, get_session; set_…, mark_seen,
 archive_finished to tidy; adopt_session / release_session; stop_session, resume_session,
-schedule_restart only when asked; the to-do list (list_tasks, add_task … — a task is "B#11").`)
+schedule_restart, update_ccdash only when asked; the to-do list (list_tasks, add_task … — a task is "B#11").`)
 	}
 	if own = strings.TrimSpace(own); own != "" {
 		b.WriteString(OwnRulesHeading)

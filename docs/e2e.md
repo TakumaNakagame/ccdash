@@ -106,6 +106,8 @@ stand-in for GitHub's releases API (`CCDASH_RELEASES_API`, read by
 serving this tree built as v99.0.0: the collector finds it, downloads it, checks the
 `.sha256`, replaces its binary, restarts by itself and comes back as v99.0.0.
 `TestFlowSelfUpdateBadChecksum`: a wrong checksum installs nothing.
+`TestFlowUpdateViaMCP`: a session calls `update_ccdash` (`check`, then an update) and the
+collector comes back as v99.0.0 once the session is idle.
 
 ## Is fakeclaude still Claude Code?
 

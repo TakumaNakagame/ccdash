@@ -328,12 +328,12 @@ func hubAllowed(r *http.Request, cfg settings.Settings) (bool, string) {
 		return true, ""
 	case r.Method == http.MethodPost && p == "/api/update":
 		// Updating this collector's ccdash (update.go): the operator's
-		// button. It only installs the official release of the channel
-		// (fixed repository, sha256 checked) and restarts when idle — what
-		// POST /api/restart already may — so attach gates it; never a peer.
-		if r.Header.Get(tunnel.HeaderPeerID) != "" {
-			return false, "not available through the hub to another device: only the operator updates ccdash here"
-		}
+		// button, and ccdash mcp's update_ccdash from another joined device
+		// (a peer with control access, docs/decisions/0011). It only installs
+		// the official release of a channel (fixed repository, sha256
+		// checked; the request names stable / dev, never a URL, version or
+		// file) and restarts when idle — what POST /api/restart, already a
+		// peer's, may do — so attach gates it like that.
 		if !cfg.AttachEnabled {
 			return false, "attach is OFF on this device"
 		}

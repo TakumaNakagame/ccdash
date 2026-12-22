@@ -52,7 +52,7 @@ func TestPeerAccess(t *testing.T) {
 		t.Error("the device token must not reach the device")
 	}
 	// Read access: no writes.
-	for _, p := range []string{d + "/pty/start", d + "/api/tasks/11", d + "/api/sessions/abc/parent", d + "/api/sessions/abc/message"} {
+	for _, p := range []string{d + "/pty/start", d + "/api/tasks/11", d + "/api/sessions/abc/parent", d + "/api/sessions/abc/message", d + "/api/update"} {
 		if w := serve(handler, "POST", p, `{}`, auth); w.Code != http.StatusForbidden {
 			t.Errorf("read peer POST %s = %d, want 403", p, w.Code)
 		}
@@ -61,7 +61,7 @@ func TestPeerAccess(t *testing.T) {
 	if err := h.st.setPeerAccess(ctx, caller.ID, PeerControl); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range [][2]string{{"POST", d + "/pty/start"}, {"DELETE", d + "/pty/abc"}, {"POST", d + "/api/sessions/abc/title"}, {"POST", d + "/api/sessions/abc/parent"}, {"POST", d + "/api/sessions/abc/message"}, {"POST", d + "/api/restart"},
+	for _, c := range [][2]string{{"POST", d + "/pty/start"}, {"DELETE", d + "/pty/abc"}, {"POST", d + "/api/sessions/abc/title"}, {"POST", d + "/api/sessions/abc/parent"}, {"POST", d + "/api/sessions/abc/message"}, {"POST", d + "/api/restart"}, {"POST", d + "/api/update"}, {"GET", d + "/api/update"},
 		{"POST", d + "/api/tasks"}, {"POST", d + "/api/tasks/11"}, {"POST", d + "/api/tasks/11/notes"}, {"POST", d + "/api/tasks/order"}} {
 		if w := serve(handler, c[0], c[1], `{}`, auth); w.Code != 200 {
 			t.Errorf("control peer %s %s = %d, want 200", c[0], c[1], w.Code)
