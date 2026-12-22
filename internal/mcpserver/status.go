@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/TakumaNakagame/ccdash/internal/model"
+	"github.com/TakumaNakagame/ccdash/internal/transcript"
 )
 
 // setStatus records what the calling session hands back to the operator
@@ -35,13 +37,98 @@ func (s *Server) setStatus(ctx context.Context, status, note, session string) (a
 	if err := s.st.SetWait(ctx, x.SessionID, status, note); err != nil {
 		return nil, err
 	}
-	return map[string]any{"session": refsOf([]model.Session{x})[0], "status": status, "shown_as": model.WaitLabel(status), "note": note, "next": statusNext}, nil
+	next := statusNext
+	if reportWritten(x.TranscriptPath) {
+		next = statusNextWritten
+	}
+	return map[string]any{"session": refsOf([]model.Session{x})[0], "status": status, "shown_as": model.WaitLabel(status), "note": note, "next": next}, nil
 }
 
-// statusNext rides every set_status result: the result is the last thing
-// the model reads before it writes, and a model that had already written its
-// report used to write it a second time here (statusRule).
-const statusNext = "Now end the turn: write your final message once. If you already wrote it before this call, end the turn without repeating it."
+// statusNext / statusNextWritten ride every set_status result: the result is
+// the last thing the model reads before it writes. A model that had already
+// written its report used to write it a second time here (statusRule), and a
+// result that only said "if you already wrote it, don't repeat it" didn't
+// stop it: after a tool result the model writes something, so it wrote a
+// recap. So the result is picked by what the transcript shows: with the
+// report already written, it says so plainly and asks for no more text.
+const (
+	statusNext        = "Now write your final message, once. This is the last thing you write this turn."
+	statusNextWritten = "Your message right before this call is already shown to the operator as this turn's final message. " +
+		"End the turn now and write nothing more: no recap, no restating, no closing line."
+)
+
+// reportMin is how much text (runes) right before the call counts as a
+// report already written; a one-line "now scheduling the restart" doesn't.
+const reportMin = 150
+
+// reportWritten tells whether the turn's text right before this set_status
+// call — the assistant text after the last tool result or prompt — is long
+// enough to be the report. Claude Code writes each content block to the
+// transcript as it ends, so the text and the set_status call itself are
+// there by the time the call runs. Any doubt (no path, unreadable, a shape it
+// doesn't know) answers false: the plain "write your final message" result.
+func reportWritten(path string) bool {
+	if path == "" {
+		return false
+	}
+	t, err := transcript.ReadTail(path, 256<<10)
+	if err != nil {
+		return false
+	}
+	return textBeforeStatus(t.Data) >= reportMin
+}
+
+// textBeforeStatus counts the runes of assistant text that end the JSONL in
+// data, skipping the set_status call itself and thinking, and stopping at a
+// user entry (prompt or tool result) or any other tool call.
+func textBeforeStatus(data []byte) int {
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	n, self := 0, false
+	for i := len(lines) - 1; i >= 0; i-- {
+		var e struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(lines[i]), &e) != nil {
+			continue
+		}
+		switch e.Type {
+		case "user":
+			return n
+		case "assistant":
+		default:
+			continue
+		}
+		var blocks []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(e.Message.Content, &blocks) != nil {
+			var s string
+			if json.Unmarshal(e.Message.Content, &s) == nil {
+				n += utf8.RuneCountInString(strings.TrimSpace(s))
+			}
+			continue
+		}
+		for j := len(blocks) - 1; j >= 0; j-- {
+			b := blocks[j]
+			switch b.Type {
+			case "text":
+				n += utf8.RuneCountInString(strings.TrimSpace(b.Text))
+			case "tool_use":
+				if !self && n == 0 && strings.HasSuffix(b.Name, "set_status") {
+					self = true
+					continue
+				}
+				return n
+			}
+		}
+	}
+	return n
+}
 
 // selfSession finds the claude session this server runs under. Claude Code
 // starts MCP servers as its children and keeps ~/.claude/sessions/<pid>.json
