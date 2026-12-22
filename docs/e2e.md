@@ -198,7 +198,7 @@ table below is the same data for reading (2026-12-04). ○ yes · × no · △ p
 | files Claude sent | ○ | ○ | × | ― |
 | `! command` | ○ | ○ | ○ | ― |
 | subagents, diff review, status line | ○ | ○ | × | ― |
-| file pane (`/hub/fs`) | ○ | × | × | ○ `open_file` |
+| file pane (`/hub/fs`) | ○ | ○ | ○ own files, text (`i`) | ○ `open_file` |
 | slash completion, terminal, push | ○ | ○ | ○ | ― |
 | device management | ○ | ○ | ― | ― |
 

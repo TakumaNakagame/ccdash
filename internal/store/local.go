@@ -22,6 +22,7 @@ import (
 	"github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/paths"
 	"github.com/TakumaNakagame/ccdash/internal/redact"
+	"github.com/TakumaNakagame/ccdash/internal/sessfiles"
 	"github.com/TakumaNakagame/ccdash/internal/settings"
 	"github.com/TakumaNakagame/ccdash/internal/summarize"
 	"github.com/TakumaNakagame/ccdash/internal/tasks"
@@ -85,6 +86,36 @@ func (l *Local) OpenFile(ctx context.Context, sessionID string, req FileViewRequ
 		return FileViewResult{}, err
 	}
 	return FileViewResult{View: v, Kind: f.Kind, Size: f.Size, MTime: f.ModTime}, nil
+}
+
+func (l *Local) files(ctx context.Context, sessionID string) (*sessfiles.Index, error) {
+	sess, ok, err := l.db.GetSession(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("no session %q", sessionID)
+	}
+	if cfg, err := settings.Load(ctx, l.db); err == nil && cfg.FileView == "off" {
+		return nil, fileview.ErrOff
+	}
+	return sessfiles.ForSession(ctx, sess)
+}
+
+func (l *Local) SessionFiles(ctx context.Context, sessionID string) ([]sessfiles.File, error) {
+	x, err := l.files(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return x.Files(), nil
+}
+
+func (l *Local) SessionFile(ctx context.Context, sessionID, path string) (string, error) {
+	x, err := l.files(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	return x.Text(path)
 }
 
 func (l *Local) SetLater(ctx context.Context, sessionID string, v bool) error {
