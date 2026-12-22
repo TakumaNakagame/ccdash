@@ -368,7 +368,7 @@ func TestSetStatus(t *testing.T) {
 	}
 	// The result tells the model to write its final message once: without
 	// it, a report written before the call came back a second time.
-	if b, _ := json.Marshal(res); !strings.Contains(string(b), "without repeating it") {
+	if b, _ := json.Marshal(res); !strings.Contains(string(b), "Now write your final message, once") {
 		t.Fatalf("set_status result lacks the write-once note: %s", b)
 	}
 	got, _, _ := d.GetSession(ctx, "me")
