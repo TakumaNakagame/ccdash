@@ -124,6 +124,7 @@ spawns a collector — everything goes over HTTP.`,
 	root.AddCommand(briefCmd(rf))
 	root.AddCommand(roleCmd(rf))
 	root.AddCommand(ignoreCmd(rf))
+	root.AddCommand(workdirsCmd())
 	root.AddCommand(senderCmd())
 	root.AddCommand(eventsCmd(rf))
 	root.AddCommand(approvalsCmd(rf))
