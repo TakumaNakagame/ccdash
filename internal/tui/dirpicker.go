@@ -53,7 +53,7 @@ func (m *model) openDirPicker() {
 	m.editingNewSession = true
 }
 
-// projectDir is where a project's work happens: the cwd of its most
+// projectDir is where a project's work happens: the directory of its most
 // recently active session ("" when none is known).
 func (m *model) projectDir(project string) string {
 	var best mdl.Session
@@ -62,7 +62,7 @@ func (m *model) projectDir(project string) string {
 			best = s
 		}
 	}
-	return best.Cwd
+	return best.HomeDir()
 }
 
 // closeDirPicker hides the picker and clears its state.

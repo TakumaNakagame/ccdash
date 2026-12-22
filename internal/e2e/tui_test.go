@@ -211,7 +211,7 @@ func TestTUITasks(t *testing.T) {
 func TestTUIChildren(t *testing.T) {
 	t.Parallel()
 	s := newStack(t)
-	_, parent := s.idleSession("tui parent\n"+mcpCall("start_session", map[string]any{"prompt": "tui child work\n@say child ok", "cwd": s.work()}), nil)
+	_, parent := s.idleSession("tui parent\n"+mcpCall("start_session", map[string]any{"prompt": "tui child work\n@say child ok", "in_place": "e2e", "cwd": s.work()}), nil)
 	eventually(t, 30*time.Second, "child row", func() bool {
 		for _, r := range s.sessions() {
 			if r.Parent == parent {

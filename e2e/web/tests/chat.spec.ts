@@ -152,7 +152,7 @@ test("a session put into a project from the menu, and the project's note saved f
 
 test("a child started with start_session shows in its parent's children pane", async ({ page, request }) => {
   const kid = uniq("kid task");
-  const prompt = `orchestrate\n@mcp start_session {"prompt":"${kid}\\n@say kid done","cwd":"${work}"}`;
+  const prompt = `orchestrate\n@mcp start_session {"prompt":"${kid}\\n@say kid done","in_place":"e2e","cwd":"${work}"}`;
   const { sid } = await start(request, prompt);
   await expect.poll(async () => {
     const rows: { parent?: string; title?: string }[] = await (await request.get(api("/api/sessions"))).json();

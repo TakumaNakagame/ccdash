@@ -128,6 +128,14 @@ type ptyStartReq struct {
 	// setting runs first. Nothing else sets it; a resume ignores it.
 	Orchestrated bool `json:"orchestrated"`
 	Plain        bool `json:"plain"`
+	// Workdir names the job: a folder of its own is made for it under Cwd
+	// and claude starts there (workdir.go; orchestrated starts only).
+	// InPlace is the caller's reason to start in Cwd itself; WorkdirRule
+	// says the caller knows it must pass one of the two — an MCP server
+	// started before the rule existed doesn't.
+	Workdir     string `json:"workdir"`
+	InPlace     string `json:"inPlace"`
+	WorkdirRule bool   `json:"workdirRule"`
 	// Role starts the new session as an orchestrator (model.RoleOrchestrator
 	// / RoleProjectOrchestrator, the latter for Project); role.go. Only a
 	// person's start may carry it — handlePTYStart refuses it on an
@@ -139,6 +147,8 @@ type ptyStartReq struct {
 	// caller's own part of it, for the kept brief.
 	notes []string
 	own   string
+	// base: the directory a work folder was made for (never from JSON).
+	base string
 	// sender: the outside sender that asked for this start (POST
 	// /ext/start, sendermcp.go); never from JSON. Only with it may Parent
 	// be model.SenderParent(sender.Name).
@@ -242,6 +252,9 @@ func (s *Server) handlePTYStart(w http.ResponseWriter, r *http.Request) {
 			notes = []string{}
 		}
 		out["orchestrated"], out["notes"], out["cwd"] = true, notes, req.Cwd
+		if req.base != "" {
+			out["base"] = req.base
+		}
 	}
 	if isHome(req.Cwd) {
 		out["home"] = true
@@ -315,6 +328,8 @@ func (s *Server) spawnPTY(req ptyStartReq) (string, int, int, error) {
 		args = append(args, "--permission-mode", req.PermissionMode)
 	}
 	args = append(args, margs...)
+	base := s.baseFor(req)
+	args = append(args, workArgs(context.Background(), base, req.Cwd)...)
 	if strings.HasPrefix(req.Prompt, "-") {
 		// claude would parse it as a flag, not a message.
 		return "", 0, http.StatusBadRequest, fmt.Errorf("prompt must not start with '-'")
@@ -357,6 +372,7 @@ func (s *Server) spawnPTY(req ptyStartReq) (string, int, int, error) {
 		entry.parentHost = ""
 	}
 	entry.cwd = req.Cwd
+	entry.base = req.base
 	if req.ResumeID == "" {
 		entry.role = rs.role
 	}
@@ -707,12 +723,13 @@ func (s *Server) applyPTYProjects(ctx context.Context) {
 		briefID    int64
 		role       string
 		extStart   *model.ExtInput
+		base       string
 	}
 	var jobs []job
 	s.ptyMu.Lock()
 	for k, e := range s.ptyMap {
-		if (e.project != "" || e.origin != "" || e.parent != "" || e.briefID != 0 || e.role != "" || e.extStart != nil) && !e.projectDone && !strings.HasPrefix(k, "pid-") {
-			jobs = append(jobs, job{e, k, e.project, e.origin, e.parent, e.parentHost, e.briefID, e.role, e.extStart})
+		if (e.project != "" || e.origin != "" || e.parent != "" || e.briefID != 0 || e.role != "" || e.extStart != nil || e.base != "") && !e.projectDone && !strings.HasPrefix(k, "pid-") {
+			jobs = append(jobs, job{e, k, e.project, e.origin, e.parent, e.parentHost, e.briefID, e.role, e.extStart, e.base})
 		}
 	}
 	s.ptyMu.Unlock()
@@ -724,6 +741,12 @@ func (s *Server) applyPTYProjects(ctx context.Context) {
 		if j.origin != "" {
 			if err := s.db.SetOrigin(ctx, j.sid, j.origin); err != nil {
 				log.Printf("pty origin %s: %v", j.sid, err)
+				continue
+			}
+		}
+		if j.base != "" {
+			if err := s.db.SetBaseDir(ctx, j.sid, j.base); err != nil {
+				log.Printf("pty base %s: %v", j.sid, err)
 				continue
 			}
 		}

@@ -73,6 +73,7 @@ func (s *Sender) StartSession(ctx context.Context, req StartRequest) (Started, e
 	body := map[string]any{
 		"cwd": req.Cwd, "prompt": req.Prompt, "project": req.Project, "permissionMode": req.PermissionMode,
 		"model": req.Model, "effort": req.Effort, "plain": req.Plain,
+		"workdir": req.Workdir, "inPlace": req.InPlace, "workdirRule": req.WorkdirRule,
 	}
 	var out Started
 	err := s.doJSON(ctx, orchestratedTimeout, http.MethodPost, "/ext/start", nil, body, &out)

@@ -100,6 +100,7 @@ type ptyEntry struct {
 	// tied to a session waits on (attentionLoop), e.g. the folder-trust
 	// question. Both guarded by Server.ptyMu.
 	cwd       string
+	base      string // what its work folder was made for (workdir.go)
 	prompt    string
 	sf        strFilter      // scrubs C1-looking bytes out of OSC etc.; see strfilter.go
 	trace     io.WriteCloser // raw child output dump; nil unless CCDASH_PTY_TRACE_DIR is set

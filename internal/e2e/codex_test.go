@@ -146,7 +146,7 @@ func TestFlowCodexFromClaude(t *testing.T) {
 	s.ccdash("install-hooks", "--codex")
 	key, boss := s.idleSession("boss", nil)
 	prompt := "pick the cuts\n@mcp get_session {\"session\":\"" + boss + "\"}\n@mcp set_status {\"status\":\"report\",\"note\":\"cuts picked\"}\n@say the cut list"
-	s.runTurn(key, boss, mcpCall("start_session", map[string]any{"agent": "codex", "cwd": s.work(), "prompt": prompt, "plain": true}))
+	s.runTurn(key, boss, mcpCall("start_session", map[string]any{"agent": "codex", "cwd": s.work(), "prompt": prompt, "plain": true, "in_place": "e2e"}))
 	var id string
 	eventually(t, 20*time.Second, "the codex child", func() bool {
 		for _, x := range s.sessions() {

@@ -27,6 +27,7 @@ import (
 // touches them.
 //
 //  1. cwd: the request's, else the project's directory (projects.dir).
+//     Then the job's own folder under it (workdir.go).
 //  2. The operator's notes — the common brief and the project's — go after
 //     the caller's prompt under fixed headings, unless "plain" (or the
 //     prompt is empty: that just opens claude). Composed here, on the
@@ -69,6 +70,18 @@ func (s *Server) prepareStart(ctx context.Context, req ptyStartReq) (ptyStartReq
 	if req.Cwd == "" && project == "" {
 		req.Cwd = s.plainStartDir()
 	}
+	// The work folder comes before the notes (which mention it) and the
+	// setup command (which may use it, or name another directory).
+	var work *workFolder
+	if req.Cwd != "" {
+		if fi, err := os.Stat(req.Cwd); err != nil || !fi.IsDir() {
+			return req, http.StatusBadRequest, fmt.Errorf("%s is not a directory on this machine", req.Cwd)
+		}
+		var err error
+		if req, work, err = inWorkFolder(ctx, req); err != nil {
+			return req, http.StatusBadRequest, err
+		}
+	}
 	if !req.Plain {
 		common, err := s.db.BriefCommon(ctx)
 		if err != nil {
@@ -80,6 +93,14 @@ func (s *Server) prepareStart(ctx context.Context, req ptyStartReq) (ptyStartReq
 			// ComposeBrief trims the caller's trailing blank space before
 			// the first heading.
 			req.own = strings.TrimRight(own, "\n\t ")
+		}
+		if work != nil && strings.TrimSpace(own) != "" {
+			if req.notes == nil {
+				req.own = strings.TrimRight(own, "\n\t ")
+				req.Prompt = req.own
+			}
+			req.Prompt += "\n\n" + workNote(*work)
+			req.notes = append(req.notes, model.NoteWorkdir)
 		}
 	}
 	if cmd := strings.TrimSpace(s.startDefaults().SessionSetupCommand); cmd != "" {

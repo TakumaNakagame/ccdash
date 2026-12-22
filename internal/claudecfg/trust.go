@@ -101,6 +101,26 @@ func Trust(path, dir string) (bool, error) {
 	return true, save(path, cfg)
 }
 
+// Trusted reports whether the operator accepted the trust question for dir
+// or a folder above it. A file that can't be read trusts nothing.
+func Trusted(path, dir string) bool {
+	cfg, err := load(path)
+	if err != nil {
+		return false
+	}
+	projects, _ := cfg["projects"].(map[string]any)
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		if p, ok := projects[d].(map[string]any); ok {
+			if v, _ := p["hasTrustDialogAccepted"].(bool); v {
+				return true
+			}
+		}
+		if d == filepath.Dir(d) {
+			return false
+		}
+	}
+}
+
 // load reads the config at path as a JSON object, numbers kept as written.
 func load(path string) (map[string]any, error) {
 	b, err := os.ReadFile(path)

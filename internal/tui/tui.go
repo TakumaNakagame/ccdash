@@ -1855,6 +1855,9 @@ func groupOf(s mdl.Session) string {
 	if s.UserGroup != "" {
 		return s.UserGroup
 	}
+	if s.BaseDir != "" { // a work folder groups with what it was made for
+		return filepath.Base(s.BaseDir)
+	}
 	if s.Repo != "" {
 		return s.Repo
 	}

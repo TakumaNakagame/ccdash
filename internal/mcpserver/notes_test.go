@@ -75,8 +75,8 @@ func TestStartSessionNotes(t *testing.T) {
 	s.self = func() string { return "boss" }
 
 	// Project only: no cwd is sent, the collector's directory comes back.
-	out := call(t, s, "start_session", `{"project":"web","prompt":"ログイン画面を直す"}`)
-	if b := c.last(); b["orchestrated"] != true || b["cwd"] != "" || b["plain"] != nil || b["project"] != "web" || b["prompt"] != "ログイン画面を直す" {
+	out := call(t, s, "start_session", `{"project":"web","prompt":"ログイン画面を直す","workdir":"fix-login"}`)
+	if b := c.last(); b["workdir"] != "fix-login" || b["workdirRule"] != true || b["orchestrated"] != true || b["cwd"] != "" || b["plain"] != nil || b["project"] != "web" || b["prompt"] != "ログイン画面を直す" {
 		t.Errorf("request = %v", b)
 	}
 	if len(c.probes) != 1 || c.probes[0] != "web" {
