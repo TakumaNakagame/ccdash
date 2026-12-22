@@ -32,6 +32,7 @@ import (
 	"github.com/TakumaNakagame/ccdash/internal/redact"
 	"github.com/TakumaNakagame/ccdash/internal/selfupdate"
 	"github.com/TakumaNakagame/ccdash/internal/settings"
+	"github.com/TakumaNakagame/ccdash/internal/tunnel"
 )
 
 const (
@@ -135,6 +136,7 @@ func (s *Server) handleUpdateState(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Channel string `json:"channel"`
+		By      string `json:"by"`
 	}
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
@@ -156,8 +158,26 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, errors.New("an update is already running"))
 		return
 	}
-	go s.runUpdate(ch, "portal")
+	go s.runUpdate(ch, updateBy(r, body.By))
 	writeOK(w, s.updateState(r.Context()))
+}
+
+// updateBy names who asked for an update, for the log and UpdateResult.By:
+// another joined device (only the hub sets the peer headers) by its name,
+// else a known asker the body names ("mcp"), else the portal.
+func updateBy(r *http.Request, by string) string {
+	if id := r.Header.Get(tunnel.HeaderPeerID); id != "" {
+		name := r.Header.Get(tunnel.HeaderPeerName)
+		if name == "" {
+			name = id
+		}
+		return "peer:" + truncate(name, 40)
+	}
+	switch by {
+	case "mcp", "cli", "tui":
+		return by
+	}
+	return "portal"
 }
 
 func (s *Server) beginUpdate() bool {

@@ -152,6 +152,42 @@ func selfUpdateFlow(t *testing.T, api *httptest.Server) *stack {
 	return s
 }
 
+// F16c: a session updates ccdash through ccdash mcp's update_ccdash: check
+// reports the release, the update installs it and the collector comes back
+// as v99.0.0 once the session is idle.
+func TestFlowUpdateViaMCP(t *testing.T) {
+	t.Parallel()
+	inShard(t)
+	api := releasesAPI(t, false)
+	defer api.Close()
+	s := newStack(t, ownBinary(), withEnv("CCDASH_RELEASES_API="+api.URL+"/repos/TakumaNakagame/ccdash"))
+	current := func() string {
+		req, _ := http.NewRequest(http.MethodGet, s.url("/api/update"), nil)
+		req.Header.Set("X-Ccdash-Token", s.token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return "" // restarting
+		}
+		defer resp.Body.Close()
+		var st struct {
+			Current string `json:"current"`
+			Latest  string `json:"latest"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&st)
+		return st.Current + "/" + st.Latest
+	}
+	eventually(t, 20*time.Second, "v99.0.0 offered", func() bool { return strings.HasSuffix(current(), "/v99.0.0") })
+	key, id := s.idleSession("updater", nil)
+	text := s.runTurn(key, id, mcpCall("update_ccdash", map[string]any{"check": true}))
+	if !strings.Contains(text, `\"latest\": \"v99.0.0\"`) && !strings.Contains(text, "v99.0.0") {
+		t.Fatalf("check didn't report v99.0.0:\n%s", tail(text, 3000))
+	}
+	s.runTurn(key, id, mcpCall("update_ccdash", map[string]any{"channel": "stable"}))
+	eventually(t, 90*time.Second, "the collector came back as v99.0.0", func() bool {
+		return strings.HasPrefix(current(), "v99.0.0/")
+	})
+}
+
 // F16b: a release whose .sha256 doesn't match is never installed: the
 // binary stays as it was and the update reports the failure.
 func TestFlowSelfUpdateBadChecksum(t *testing.T) {

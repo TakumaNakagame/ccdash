@@ -283,7 +283,6 @@ func TestHubAllowedLoginNotForPeers(t *testing.T) {
 	on := settings.Defaults()
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/login/flow"}, {"POST", "/api/login/start"}, {"POST", "/api/login/code"}, {"POST", "/api/login/cancel"},
-		{"POST", "/api/update"},
 		{"POST", "/api/senders/poco"},
 	} {
 		r := httptest.NewRequest(c.method, c.path, nil)
@@ -291,6 +290,37 @@ func TestHubAllowedLoginNotForPeers(t *testing.T) {
 		if ok, _ := hubAllowed(r, on); ok {
 			t.Errorf("%s %s from a peer allowed", c.method, c.path)
 		}
+	}
+}
+
+// TestHubAllowedUpdateFromPeer: another joined device may update ccdash
+// here (update_ccdash) while attach is on — only the official release of a
+// channel, then an idle restart, like POST /api/restart.
+func TestHubAllowedUpdateFromPeer(t *testing.T) {
+	on := settings.Defaults()
+	off := on
+	off.AttachEnabled = false
+	for _, c := range []struct {
+		cfg  settings.Settings
+		want bool
+	}{{on, true}, {off, false}} {
+		r := httptest.NewRequest("POST", "/api/update", nil)
+		r.Header.Set(tunnel.HeaderPeerID, "dev2")
+		if ok, _ := hubAllowed(r, c.cfg); ok != c.want {
+			t.Errorf("attach=%v: POST /api/update from a peer allowed = %v", c.cfg.AttachEnabled, ok)
+		}
+	}
+	r := httptest.NewRequest("POST", "/api/update", nil)
+	r.Header.Set(tunnel.HeaderPeerID, "dev2")
+	r.Header.Set(tunnel.HeaderPeerName, "LXC132")
+	if got := updateBy(r, "mcp"); got != "peer:LXC132" {
+		t.Errorf("updateBy(peer) = %q", got)
+	}
+	if got := updateBy(httptest.NewRequest("POST", "/api/update", nil), "mcp"); got != "mcp" {
+		t.Errorf("updateBy(mcp) = %q", got)
+	}
+	if got := updateBy(httptest.NewRequest("POST", "/api/update", nil), "evil"); got != "portal" {
+		t.Errorf("updateBy(unknown) = %q", got)
 	}
 }
 

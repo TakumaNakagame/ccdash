@@ -320,6 +320,18 @@ func (l *Local) ScheduleRestart(ctx context.Context, by string, timeout time.Dur
 	return st, err
 }
 
+func (l *Local) UpdateStatus(ctx context.Context) (model.UpdateState, error) {
+	var st model.UpdateState
+	err := l.callCollector(ctx, http.MethodGet, "/api/update", nil, &st)
+	return st, err
+}
+
+func (l *Local) StartUpdate(ctx context.Context, channel, by string) (model.UpdateState, error) {
+	var st model.UpdateState
+	err := l.callCollector(ctx, http.MethodPost, "/api/update", map[string]string{"channel": channel, "by": by}, &st)
+	return st, err
+}
+
 func (l *Local) RestartNow(ctx context.Context) error {
 	return l.callCollector(ctx, http.MethodPost, "/api/restart", map[string]string{"when": model.RestartNow}, nil)
 }

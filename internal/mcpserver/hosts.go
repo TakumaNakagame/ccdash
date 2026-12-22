@@ -517,6 +517,9 @@ func (s *Server) listHosts(ctx context.Context) (any, error) {
 		if d.Hostname != "" {
 			r["hostname"] = d.Hostname
 		}
+		if d.Version != "" {
+			r["version"] = d.Version
+		}
 		if d.ID == self.id {
 			r["self"] = true
 		}

@@ -278,6 +278,12 @@ type Store interface {
 	RestartStatus(ctx context.Context) (model.RestartState, error)
 	ScheduleRestart(ctx context.Context, by string, timeout time.Duration) (model.RestartState, error)
 	CancelRestart(ctx context.Context) (model.RestartState, error)
+	// UpdateStatus / StartUpdate: the collector's own ccdash (GET / POST
+	// /api/update). StartUpdate installs the newest official release of
+	// channel ("" = the collector's own) in the background, then the
+	// collector restarts once idle; by names the asker ("mcp").
+	UpdateStatus(ctx context.Context) (model.UpdateState, error)
+	StartUpdate(ctx context.Context, channel, by string) (model.UpdateState, error)
 	// RestartNow restarts the collector at once, cutting off what is mid-work
 	// (those sessions are told to go on). For `ccdash restart --now`, where a
 	// person has seen the list; nothing in ccdash mcp may call it.

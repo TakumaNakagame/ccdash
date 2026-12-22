@@ -293,6 +293,18 @@ var writeTools = []map[string]any{
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true},
 	},
 	{
+		"name": "update_ccdash",
+		"description": "Update ccdash itself on a host (this machine by default; host = another joined machine): installs the newest official release of the channel " +
+			"(stable, or dev = rc builds too; never a URL, version or file), then that collector restarts once none of its hosted sessions is busy, like schedule_restart. " +
+			"The download runs in the background: the reply is the state when it started; call again with check: true to see current / installed / last. " +
+			"check: true only reports the version state (current, latest, available) and installs nothing. Use it only when the operator asked for an update, and tell them what you did.",
+		"inputSchema": schema(map[string]any{
+			"channel": map[string]any{"type": "string", "enum": []string{"stable", "dev"}, "description": "release channel; default = the host's own (its update_channel setting)"},
+			"check":   map[string]any{"type": "boolean", "description": "only report the version state; install nothing"},
+		}),
+		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true},
+	},
+	{
 		"name":        "set_project",
 		"description": "Put sessions into a project (a new name creates the project with its own color), or take them out with an empty project.",
 		"inputSchema": required(map[string]any{
@@ -524,7 +536,7 @@ func init() {
 	}
 	add(readTools, hostAll, "overview", "list_projects", "list_sessions")
 	add(readTools, hostSession, "get_session")
-	add(writeTools, hostHere, "start_session", "schedule_restart", "rename_project", "order_projects", "set_project_color", "archive_finished")
+	add(writeTools, hostHere, "start_session", "schedule_restart", "update_ccdash", "rename_project", "order_projects", "set_project_color", "archive_finished")
 	add(writeTools, hostSession, "adopt_session", "release_session", "tell_session", "stop_session", "resume_session", "set_project", "set_title", "set_later", "set_grid", "set_pinned", "set_color", "mark_seen", "set_archived")
 }
 
@@ -572,6 +584,8 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 		Note            string   `json:"note"`
 		Force           bool     `json:"force"`
 		Cancel          bool     `json:"cancel"`
+		Channel         string   `json:"channel"`
+		Check           bool     `json:"check"`
 		Host            string   `json:"host"`
 		TimeoutMinutes  int      `json:"timeout_minutes"`
 		SinceLast       bool     `json:"since_last"`
@@ -627,6 +641,8 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 		v, err = s.resumeSession(ctx, args.Session, args.Host, args.Prompt, args.PermissionMode)
 	case "schedule_restart":
 		v, err = s.scheduleRestart(ctx, args.Host, args.Cancel, args.TimeoutMinutes)
+	case "update_ccdash":
+		v, err = s.updateCcdash(ctx, args.Host, args.Channel, args.Check)
 	case "set_project":
 		v, err = s.setProject(ctx, args.Sessions, args.Host, args.Project)
 	case "rename_project":
@@ -1814,6 +1830,59 @@ func (s *Server) scheduleRestart(ctx context.Context, hostArg string, cancel boo
 		return nil, fmt.Errorf("schedule the restart on %s (is the ccdash collector running? it must run as `ccdash server` to restart itself): %w", hostLabel(h), err)
 	}
 	return withHost(s.restartView(h, rs)), nil
+}
+
+// updateCcdash: update_ccdash. The collector there does the work (POST
+// /api/update: the newest official release of the channel, sha256 checked,
+// then an idle restart); through the hub that is a peer's control route and
+// the target device still checks its own attach setting.
+func (s *Server) updateCcdash(ctx context.Context, hostArg, channel string, check bool) (any, error) {
+	h, err := s.hostNamed(ctx, hostArg)
+	if err != nil {
+		return nil, err
+	}
+	switch channel {
+	case "", "stable", "dev":
+	default:
+		return nil, fmt.Errorf("channel must be stable or dev")
+	}
+	view := func(st model.UpdateState) map[string]any {
+		m := map[string]any{"current": st.Current, "channel": st.Channel, "available": st.Available}
+		for k, v := range map[string]string{"host": h.name, "latest": st.Latest, "installed": st.Installed, "check_err": st.CheckErr} {
+			if v != "" {
+				m[k] = v
+			}
+		}
+		if st.Running {
+			m["running"] = true
+		}
+		if st.RestartNeeded {
+			m["restart_needed"] = true
+			m["note"] = "installed, but this collector can't restart itself (it runs under a TUI or ccdash -k): the operator restarts it where it runs"
+		}
+		if st.Last != nil {
+			m["last"] = st.Last
+		}
+		return m
+	}
+	if check {
+		st, err := h.st.UpdateStatus(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read the ccdash version on %s: %w", hostLabel(h), h.explain(err))
+		}
+		return view(st), nil
+	}
+	if err := s.attachOn(ctx, h, "updating ccdash"); err != nil {
+		return nil, err
+	}
+	st, err := h.st.StartUpdate(ctx, channel, "mcp")
+	if err != nil {
+		return nil, fmt.Errorf("start the ccdash update on %s: %w", hostLabel(h), h.explain(err))
+	}
+	m := view(st)
+	m["started"] = true
+	m["next"] = "the download runs in the background, then the collector restarts once idle; check with update_ccdash check: true"
+	return m, nil
 }
 
 // loginView is one host's expired Claude Code login for overview: the
