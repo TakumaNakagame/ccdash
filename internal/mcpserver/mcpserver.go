@@ -243,10 +243,13 @@ var writeTools = []map[string]any{
 		"description": "Start a new claude session in a directory, hosted by the ccdash collector (what `n` does in the TUI). The session shows up in ccdash, live in its right pane, where the operator drives it. Optionally put it into a project and give it a first prompt and choose its model and effort; the result reports the model / effort it was started with. " +
 			"ccdash appends the operator's own notes to a non-empty prompt — a common one per machine and one per project (answer language, git rules, what needs a confirmation…) — so don't repeat such cautions; notes in the result names what was appended, plain: true appends nothing, and only the operator can write them. " +
 			"For another machine pass host and a directory that exists there. " +
+			"Every job runs in a folder of its own: pass workdir, a short name for the job, and ccdash makes the folder under cwd (or the project's directory) — a git worktree beside the repository on a new branch work/<name>, or <dir>/work/<date>-<name> elsewhere — starts the session there and tells it so. So pass the project's or the repository's directory as cwd, don't make folders or worktrees yourself, and don't ask for one in the prompt. A cwd that already is one job's folder is used as it is. " +
 			"The calling session becomes its parent (my_sessions lists it) and the prompt is kept as the session's brief. Waits up to ~10 s for claude to register and returns ref, session_id, url and peer (its name for Claude Code's SendMessage; this machine only); " +
 			"pending: true (with started = the PTY key) when it isn't up yet, plus waiting_on when it stopped at a dialog the operator must answer.",
 		"inputSchema": required(map[string]any{
-			"cwd":             map[string]any{"type": "string", "description": "absolute path of an existing directory on the collector's machine. Optional when project has a working directory there; an explicit cwd wins over it"},
+			"cwd":             map[string]any{"type": "string", "description": "absolute path of an existing directory on the collector's machine. Optional when project has a working directory there; an explicit cwd wins over it. For work on one repository of a project that has several, that repository"},
+			"workdir":         map[string]any{"type": "string", "description": "short name of the job, for its own folder and branch, e.g. \"local-llm\" or \"fix-login\" (letters, digits, - _ .; no path, no date). Required unless in_place is given or cwd already is a job's folder"},
+			"in_place":        map[string]any{"type": "string", "description": "start in cwd itself, with no folder of its own, and why. Only for work that must happen in that very directory (running a service there, tidying it, going on with uncommitted changes) — not because the job is small or only reads"},
 			"project":         map[string]any{"type": "string", "description": "put the new session into this project: an existing one (list_projects) whenever one covers the work; its working directory and note apply"},
 			"new_project":     newProjectArg,
 			"prompt":          map[string]any{"type": "string", "description": "first message to send claude; empty = just open it (nothing is appended)"},
@@ -598,6 +601,8 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 		Agent           string   `json:"agent"`
 		Plain           bool     `json:"plain"`
 		Direct          bool     `json:"direct"`
+		Workdir         string   `json:"workdir"`
+		InPlace         string   `json:"in_place"`
 		Text            string   `json:"text"`
 		Path            string   `json:"path"`
 		Line            int      `json:"line"`
@@ -642,7 +647,7 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 	case "open_file":
 		v, err = s.openFile(ctx, store.FileViewRequest{Path: args.Path, Line: args.Line, Heading: args.Heading, Target: args.Target})
 	case "start_session":
-		v, err = s.startSession(ctx, args.Host, args.Cwd, args.Project, args.Prompt, args.PermissionMode, args.Model, args.Effort, args.Agent, args.Plain, args.Direct)
+		v, err = s.startSession(ctx, args.Host, args.Cwd, args.Project, args.Prompt, args.PermissionMode, args.Model, args.Effort, args.Agent, args.Workdir, args.InPlace, args.Plain, args.Direct)
 	case "stop_session":
 		v, err = s.stopSession(ctx, args.Session, args.Host, args.Force)
 	case "resume_session":
@@ -795,6 +800,9 @@ func (s *Server) row(l located) sessionRow {
 func groupOf(x model.Session) string {
 	if x.UserGroup != "" {
 		return x.UserGroup
+	}
+	if x.BaseDir != "" {
+		return filepath.Base(x.BaseDir)
 	}
 	if x.Repo != "" {
 		return x.Repo
@@ -1483,7 +1491,7 @@ func (s *Server) archiveFinished(ctx context.Context, refs []string, hostArg, pr
 	return out, nil
 }
 
-func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt, mode, model, effort, agent string, plain, direct bool) (any, error) {
+func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt, mode, model, effort, agent, workdir, inPlace string, plain, direct bool) (any, error) {
 	model, effort = strings.TrimSpace(model), strings.TrimSpace(effort)
 	if !settings.ValidModel(model) {
 		return nil, fmt.Errorf("model must be an alias (fable, opus, sonnet, haiku) or a model id, got %q", model)
@@ -1549,6 +1557,10 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 			return nil, fmt.Errorf("project %q has no working directory on %s, so cwd is required. list_projects shows where its sessions ran (dir with dir_from: recent); the operator sets the directory in ccdash (the portal's project menu, or `ccdash brief project`)", project, hostLabel(h))
 		}
 	}
+	workdir, inPlace = strings.TrimSpace(workdir), strings.TrimSpace(inPlace)
+	if workdir != "" && inPlace != "" {
+		return nil, fmt.Errorf("pass workdir (a folder of its own) or in_place (none, and why), not both")
+	}
 	// The caller becomes the new session's parent (my_sessions).
 	parent, parentHost := strings.TrimSpace(s.self()), ""
 	if parent != "" {
@@ -1557,6 +1569,7 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 	started, err := h.st.StartSession(ctx, store.StartRequest{
 		Cwd: cwd, Prompt: prompt, Project: project, PermissionMode: mode, Parent: parent, ParentHost: parentHost,
 		Model: model, Effort: effort, Agent: agent, Orchestrated: true, Plain: plain,
+		Workdir: workdir, InPlace: inPlace, WorkdirRule: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start session on %s (is its ccdash collector running?): %w", hostLabel(h), err)
@@ -1572,6 +1585,12 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 	}
 	if h.name != "" {
 		out["host"] = h.name
+	}
+	switch {
+	case started.Base != "":
+		out["work_folder_of"] = started.Base
+	case workdir != "":
+		out["workdir_note"] = "no folder was made: the ccdash collector on " + hostLabel(h) + " is an older version (update_ccdash, if the operator wants it); the session runs in cwd itself"
 	}
 	if started.Home {
 		out["home_note"] = "it runs in the home directory, where Claude Code asks the folder-trust question again every time the session is resumed (a ccdash restart included); start such sessions in a folder of their own"

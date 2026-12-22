@@ -193,7 +193,7 @@ func TestFlowStartOptionsAndNotes(t *testing.T) {
 	s.getJSON("/api/start-info?project=", &info)
 	key, id := s.idleSession("parent", nil)
 	s.runTurn(key, id, mcpCall("start_session", map[string]any{
-		"prompt": "child with options\n@say child ok", "cwd": s.work(), "model": "claude-test-9", "effort": "high",
+		"prompt": "child with options\n@say child ok", "cwd": s.work(), "in_place": "e2e", "model": "claude-test-9", "effort": "high",
 	}))
 	var child session
 	eventually(t, 30*time.Second, "child row", func() bool {

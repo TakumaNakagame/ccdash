@@ -156,7 +156,7 @@ func TestFlowMCPSender(t *testing.T) {
 		t.Errorf("stop_session = %v %s", isErr, text)
 	}
 
-	text, isErr := call("start_session", map[string]any{"cwd": s.work(), "prompt": "job from duet\n@say duet job done"})
+	text, isErr := call("start_session", map[string]any{"cwd": s.work(), "in_place": "e2e", "prompt": "job from duet\n@say duet job done"})
 	if isErr {
 		t.Fatalf("start_session: %s", text)
 	}

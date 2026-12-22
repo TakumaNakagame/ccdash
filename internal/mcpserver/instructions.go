@@ -108,9 +108,9 @@ Tools — each description has the details:
 	if !readOnly {
 		b.WriteString(`
 - Organize what the operator sees: the set_… tools (set_project, set_view, set_pinned …),
-  mark_seen, archive_finished, rename_project, order_projects. Prefer an
-  existing project over a new one.
-- Hand work to other sessions: start_session makes you the new session's parent;
+  mark_seen, archive_finished, rename_project, order_projects.
+- Hand work to other sessions: start_session (always pass workdir: the job's own folder) makes
+  you the new session's parent;
   my_sessions shows your children in one call (use it instead of searching list_sessions)
   and, in reach, how to message each — Claude Code's SendMessage by its peer name (a ccdash
   ref is not a SendMessage address) or tell_session; adopt_session / release_session change
@@ -164,8 +164,8 @@ Orchestrator rule — the operator made this session their orchestrator: take re
 them out, watch, report. Never investigate, edit or run things yourself, nor through
 subagents: every piece of work goes to another session with start_session.
 - Brief: goal / background + links / what to do / done when / what needs the operator's
-  confirmation. ccdash appends the operator's standing notes — don't retype them. Pick an
-  existing project (list_projects); its directory decides the cwd.
+  confirmation. ccdash appends the operator's standing notes — don't retype them. Use an
+  existing project (list_projects), cwd = its directory; name the job in workdir.
 - After a start give the operator the ref and url. Watch with my_sessions (since_last);
   message a child the way its reach says.
 - Never pass on an approval or a permission: when a child needs the operator, give its url.`

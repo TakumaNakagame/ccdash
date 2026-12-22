@@ -3,6 +3,8 @@ package e2e
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -120,7 +122,7 @@ func TestFlowStartSessionChild(t *testing.T) {
 	t.Parallel()
 	s := newStack(t)
 	childPrompt := `child task\n@say child done`
-	parentKey := s.start(map[string]any{"prompt": "orchestrate\n@mcp start_session {\"prompt\":\"" + childPrompt + "\",\"project\":\"e2e-kids\",\"cwd\":\"" + s.work() + "\"}"})
+	parentKey := s.start(map[string]any{"prompt": "orchestrate\n@mcp start_session {\"prompt\":\"" + childPrompt + "\",\"project\":\"e2e-kids\",\"workdir\":\"child-job\",\"cwd\":\"" + s.work() + "\"}"})
 	parentID := s.sessionOfPTY(parentKey)
 
 	var child session
@@ -141,6 +143,24 @@ func TestFlowStartSessionChild(t *testing.T) {
 	eventually(t, 20*time.Second, "child's turn done", func() bool {
 		return strings.Contains(s.transcriptText(child.SessionID), "child done")
 	})
+	// It runs in a folder of its own (0020), and a restart brings it back
+	// there with what the project's folder gives.
+	row := s.rawSession(child.SessionID)
+	cwd, _ := row["cwd"].(string)
+	if filepath.Dir(cwd) != filepath.Join(s.work(), "work") || !strings.HasSuffix(cwd, "-child-job") || row["base_dir"] != s.work() {
+		t.Errorf("child runs in %q, base_dir %v; want work/<date>-child-job of %s", cwd, row["base_dir"], s.work())
+	}
+	eventually(t, 20*time.Second, "child idle", func() bool { r, _ := s.sessionByID(child.SessionID); return r.Status == "idle" })
+	s.postOK("/pty/"+child.SessionID+"/restart", map[string]any{})
+	eventually(t, 20*time.Second, "the resumed child keeps the base's settings", func() bool {
+		args, _ := os.ReadFile(s.argsLog)
+		for _, l := range strings.Split(string(args), "\n") {
+			if strings.Contains(l, `"--resume","`+child.SessionID) && strings.Contains(l, `"--settings=`) && strings.Contains(l, `"--add-dir=`+s.work()+`"`) {
+				return true
+			}
+		}
+		return false
+	})
 	code, b := s.do(http.MethodGet, "/api/sessions/"+child.SessionID+"/brief", nil)
 	if code != 200 || !strings.Contains(string(b), "child task") {
 		t.Errorf("brief not kept: %d %s", code, b)
@@ -158,7 +178,7 @@ func TestFlowStartSessionChild(t *testing.T) {
 func TestFlowTellStoppedChild(t *testing.T) {
 	t.Parallel()
 	s := newStack(t)
-	parentKey := s.start(map[string]any{"prompt": "orchestrate\n@mcp start_session {\"prompt\":\"short job\\n@exit\",\"cwd\":\"" + s.work() + "\"}"})
+	parentKey := s.start(map[string]any{"prompt": "orchestrate\n@mcp start_session {\"prompt\":\"short job\\n@exit\",\"in_place\":\"e2e\",\"cwd\":\"" + s.work() + "\"}"})
 	parentID := s.sessionOfPTY(parentKey)
 	var child session
 	eventually(t, 40*time.Second, "child exits", func() bool {

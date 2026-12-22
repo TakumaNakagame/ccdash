@@ -152,7 +152,7 @@ test("a session put into a project from the menu, and the project's note saved f
 
 test("a child started with start_session shows in its parent's children pane", async ({ page, request }) => {
   const kid = uniq("kid task");
-  const prompt = `orchestrate\n@mcp start_session {"prompt":"${kid}\\n@say kid done","cwd":"${work}"}`;
+  const prompt = `orchestrate\n@mcp start_session {"prompt":"${kid}\\n@say kid done","in_place":"e2e","cwd":"${work}"}`;
   const { sid } = await start(request, prompt);
   await expect.poll(async () => {
     const rows: { parent?: string; title?: string }[] = await (await request.get(api("/api/sessions"))).json();
@@ -205,6 +205,41 @@ test("the file pane opens on the session's own files, and paths in a reply open 
   await links.nth(1).click();
   await expect(page.locator(".fv-dir")).toHaveText("local-llm");
   await expect(page.locator(".fv-row").filter({ hasText: "01-決裁資料.md" }).last()).toBeVisible();
+});
+
+test("each pane keeps its own width: changing one moves no other", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const { sid } = await start(request, "pane widths\n@say wide");
+  await idle(request, sid);
+  await page.goto(chatURL(sid));
+  const list = page.locator(".split-list"), tasks = page.locator("#taskpane");
+  if (!(await tasks.isVisible())) await page.locator("#taskstoggle").click();
+  await expect(list).toBeVisible();
+  await expect(tasks).toBeVisible();
+  const width = async (l: typeof list) => Math.round((await l.boundingBox())!.width);
+  const drag = async (name: string, dx: number) => {
+    const b = (await page.locator(`.split-handle[data-pane=${name}]`).boundingBox())!;
+    const x = b.x + b.width / 2;
+    await page.mouse.move(x, 450);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, 450, { steps: 5 });
+    await page.mouse.up();
+  };
+  const [l0, t0] = [await width(list), await width(tasks)];
+  await drag("tasks", -120);
+  expect([await width(list), await width(tasks)]).toEqual([l0, t0 + 120]);
+  await drag("list", 60);
+  expect([await width(list), await width(tasks)]).toEqual([l0 + 60, t0 + 120]);
+  // As far as it goes: it stops at the chat's minimum, not in the list.
+  await drag("tasks", -1500);
+  expect(await width(list)).toBe(l0 + 60);
+  await drag("tasks", 200);
+  const t1 = await width(tasks);
+  await page.reload();
+  await expect(tasks).toBeVisible();
+  await expect.poll(async () => [await width(list), await width(tasks)]).toEqual([l0 + 60, t1]);
+  await page.locator(".split-handle[data-pane=list]").dblclick();
+  expect([await width(list), await width(tasks)]).toEqual([l0, t1]);
 });
 
 test("the terminal view connects to claude's screen and types into it", async ({ page, request }) => {

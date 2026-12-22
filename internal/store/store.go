@@ -75,6 +75,13 @@ type StartRequest struct {
 	// (internal/server/setup.go).
 	Orchestrated bool `json:"orchestrated,omitempty"`
 	Plain        bool `json:"plain,omitempty"`
+	// Workdir names the job: the collector makes a folder of its own for
+	// it under Cwd and starts there. InPlace is the reason to do without;
+	// WorkdirRule asks the collector to refuse a start with neither
+	// (internal/server/workdir.go).
+	Workdir     string `json:"workdir,omitempty"`
+	InPlace     string `json:"inPlace,omitempty"`
+	WorkdirRule bool   `json:"workdirRule,omitempty"`
 	// Role starts the new session as an orchestrator
 	// (model.RoleOrchestrator, or RoleProjectOrchestrator for Project).
 	// For people's starts only (the TUI, the CLI, the portal): the
@@ -93,6 +100,8 @@ type Started struct {
 	Orchestrated bool     `json:"orchestrated,omitempty"`
 	Notes        []string `json:"notes,omitempty"`
 	Cwd          string   `json:"cwd,omitempty"`
+	// Base is what the work folder Cwd was made for ("" = none was made).
+	Base string `json:"base,omitempty"`
 	// Home: it started in the machine's home directory, where Claude Code
 	// asks the folder-trust question again at every resume.
 	Home bool `json:"home,omitempty"`
@@ -110,9 +119,10 @@ type StartInfo struct {
 	CodexModels []codex.Model `json:"codex_models,omitempty"`
 }
 
-// orchestratedTimeout bounds a start that may run the operator's setup
-// command first (the collector gives that 60 s).
-const orchestratedTimeout = 75 * time.Second
+// orchestratedTimeout bounds a start that may make a worktree (a fetch
+// first, 20 s, then the checkout, 40 s) and run the operator's setup
+// command (60 s) before claude.
+const orchestratedTimeout = 130 * time.Second
 
 // Input is what POST /pty/{key}/input types into a hosted claude: Keys
 // raw, then Text (bracketed paste when multi-line or Paste), then Enter

@@ -118,6 +118,11 @@ type Session struct {
 	// tells a reader not to look for it among this machine's rows.
 	Parent     string `json:"parent,omitempty"`
 	ParentHost string `json:"parent_host,omitempty"`
+	// BaseDir is the directory the session's work folder was made for
+	// (docs/decisions/0020-work-folders.md); "" for a session that runs
+	// where it was started. HomeDir is what "where this work belongs"
+	// questions ask for.
+	BaseDir string `json:"base_dir,omitempty"`
 	// ChildrenSeenAt is when this session last listed its children with
 	// ccdash mcp's my_sessions (what since_last compares against).
 	ChildrenSeenAt time.Time `json:"children_seen_at,omitzero"`
@@ -346,6 +351,7 @@ func MessageHeader(host, ref string) string {
 const (
 	NoteCommon  = "common"
 	NoteProject = "project"
+	NoteWorkdir = "workdir"
 
 	NoteCommonHeading  = "## 共通の注意"
 	NoteProjectHeading = "## このプロジェクトの注意"
@@ -353,6 +359,15 @@ const (
 
 // BriefMax caps the common brief and a project's brief (bytes).
 const BriefMax = 16 * 1024
+
+// HomeDir is the directory the session's work belongs to: its base when it
+// has a work folder of its own, else its cwd.
+func (s Session) HomeDir() string {
+	if s.BaseDir != "" {
+		return s.BaseDir
+	}
+	return s.Cwd
+}
 
 // ComposeBrief appends the operator's notes to a caller's prompt under
 // their fixed headings and names what it appended. An empty prompt gets

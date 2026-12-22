@@ -109,6 +109,9 @@ type extStartReq struct {
 	Model          string `json:"model"`
 	Effort         string `json:"effort"`
 	Plain          bool   `json:"plain"`
+	Workdir        string `json:"workdir"`
+	InPlace        string `json:"inPlace"`
+	WorkdirRule    bool   `json:"workdirRule"`
 }
 
 // handleExtStart starts a session for a sender, like ccdash mcp's
@@ -131,6 +134,7 @@ func (s *Server) handleExtStart(w http.ResponseWriter, r *http.Request, snd mode
 	req := ptyStartReq{
 		Cwd: body.Cwd, Prompt: body.Prompt, Project: body.Project, PermissionMode: body.PermissionMode,
 		Model: body.Model, Effort: body.Effort, Plain: body.Plain, Orchestrated: true,
+		Workdir: body.Workdir, InPlace: body.InPlace, WorkdirRule: body.WorkdirRule,
 		Parent: model.SenderParent(snd.Name), sender: &snd,
 	}
 	var code int
@@ -149,7 +153,7 @@ func (s *Server) handleExtStart(w http.ResponseWriter, r *http.Request, snd mode
 	if notes == nil {
 		notes = []string{}
 	}
-	writeOK(w, map[string]any{"ptyKey": key, "orchestrated": true, "notes": notes, "cwd": req.Cwd})
+	writeOK(w, map[string]any{"ptyKey": key, "orchestrated": true, "notes": notes, "cwd": req.Cwd, "base": req.base})
 }
 
 // handleExtChildrenSeen stamps the sender's my_sessions mark.

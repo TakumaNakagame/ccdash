@@ -224,6 +224,7 @@ func (d *DB) migrate() error {
 		`ALTER TABLE sessions ADD COLUMN file_view TEXT`,
 		`ALTER TABLE senders ADD COLUMN children_seen_at INTEGER`,
 		`ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sessions ADD COLUMN base_dir TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := d.sql.Exec(alter); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("migrate alter: %w", err)
@@ -547,7 +548,7 @@ func (d *DB) ListSessions(ctx context.Context, archived bool) ([]model.Session, 
 		       COALESCE(s.color,''), COALESCE(s.last_activity,0), COALESCE(s.seen_at,0), COALESCE(s.later_at,0), COALESCE(s.grid_at,0),
 		       COALESCE(s.wait,''), COALESCE(s.wait_note,''), COALESCE(s.wait_at,0), COALESCE(s.origin,''),
 		       COALESCE(s.parent,''), COALESCE(s.parent_host,''), COALESCE(s.children_seen_at,0),
-		       COALESCE(s.role,''), COALESCE(s.file_view,''), s.agent
+		       COALESCE(s.role,''), COALESCE(s.file_view,''), s.agent, s.base_dir
 		FROM sessions s LEFT JOIN projects p ON p.name = s.project
 		WHERE COALESCE(s.archived,0) = ?
 		ORDER BY COALESCE(s.favorite,0) DESC,
@@ -575,7 +576,7 @@ func (d *DB) ListSessions(ctx context.Context, archived bool) ([]model.Session, 
 			&s.Num, &s.GenTitle, &genAt, &s.TitleStatus,
 			&s.Attention, &s.AttentionReason, &attAt, &s.ColorOverride, &actAt, &seenAt, &laterAt, &gridAt,
 			&s.Wait, &s.WaitNote, &waitAt, &s.Origin,
-			&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView, &s.Agent); err != nil {
+			&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView, &s.Agent, &s.BaseDir); err != nil {
 			return nil, err
 		}
 		finishAttention(&s, attAt)
@@ -677,7 +678,7 @@ func (d *DB) GetSession(ctx context.Context, sessionID string) (model.Session, b
 		       COALESCE(s.color,''), COALESCE(s.last_activity,0), COALESCE(s.seen_at,0), COALESCE(s.later_at,0), COALESCE(s.grid_at,0),
 		       COALESCE(s.wait,''), COALESCE(s.wait_note,''), COALESCE(s.wait_at,0), COALESCE(s.origin,''),
 		       COALESCE(s.parent,''), COALESCE(s.parent_host,''), COALESCE(s.children_seen_at,0),
-		       COALESCE(s.role,''), COALESCE(s.file_view,''), s.agent
+		       COALESCE(s.role,''), COALESCE(s.file_view,''), s.agent, s.base_dir
 		FROM sessions s LEFT JOIN projects p ON p.name = s.project
 		WHERE s.session_id = ?
 	`, sessionID)
@@ -696,7 +697,7 @@ func (d *DB) GetSession(ctx context.Context, sessionID string) (model.Session, b
 		&s.Num, &s.GenTitle, &genAt, &s.TitleStatus,
 		&s.Attention, &s.AttentionReason, &attAt, &s.ColorOverride, &actAt, &seenAt, &laterAt, &gridAt,
 		&s.Wait, &s.WaitNote, &waitAt, &s.Origin,
-		&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView, &s.Agent)
+		&s.Parent, &s.ParentHost, &kidsAt, &s.Role, &fileView, &s.Agent, &s.BaseDir)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Session{}, false, nil
 	}
@@ -986,6 +987,12 @@ func (d *DB) SetOrigin(ctx context.Context, sessionID, origin string) error {
 	return err
 }
 
+// SetBaseDir records the directory a session's work folder was made for.
+func (d *DB) SetBaseDir(ctx context.Context, sessionID, base string) error {
+	_, err := d.sql.ExecContext(ctx, `UPDATE sessions SET base_dir = ? WHERE session_id = ? AND base_dir = ''`, base, sessionID)
+	return err
+}
+
 // SetCustomTitle stores an operator-supplied title that overrides the
 // transcript-derived one in the UI. Pass an empty string to clear.
 func (d *DB) SetCustomTitle(ctx context.Context, sessionID, title string) error {
@@ -1096,7 +1103,7 @@ func (d *DB) ListProjects(ctx context.Context) ([]model.Project, error) {
 		       (SELECT COUNT(*) FROM sessions s WHERE s.project = p.name AND COALESCE(s.archived,0) = 0),
 		       (SELECT COUNT(*) FROM tasks t WHERE t.project = p.name AND t.archived_at IS NULL AND t.status NOT IN ('done','cancelled')),
 		       COALESCE(p.dir,''), COALESCE(p.brief,''),
-		       COALESCE((SELECT s.cwd FROM sessions s WHERE s.project = p.name AND COALESCE(s.cwd,'') <> ''
+		       COALESCE((SELECT COALESCE(NULLIF(s.base_dir,''), s.cwd) FROM sessions s WHERE s.project = p.name AND COALESCE(s.cwd,'') <> ''
 		                 ORDER BY s.last_seen DESC, s.num DESC LIMIT 1), ''),
 		       COALESCE(p.orchestrator,''), COALESCE(p.orchestrator_model,''), COALESCE(p.orchestrator_effort,'')
 		FROM projects p
