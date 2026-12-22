@@ -23,7 +23,6 @@ import (
 	"github.com/TakumaNakagame/ccdash/internal/i18n"
 	mdl "github.com/TakumaNakagame/ccdash/internal/model"
 	"github.com/TakumaNakagame/ccdash/internal/orchtree"
-	"github.com/TakumaNakagame/ccdash/internal/views"
 )
 
 // bucketOrch heads the global orchestrators' block (a NUL can't collide
@@ -479,10 +478,15 @@ func (m *model) jumpToSession(sid, ref string) tea.Cmd {
 		m.applyGroupFilter()
 		i = find()
 	}
-	if i < 0 && m.narrowed() { // in another View
-		m.viewSel = views.All
+	if i < 0 && m.narrowed() {
+		// In another View: the View stays (like a link in the portal), and
+		// the session joins the list until another View is picked.
+		m.viewGuest = sid
 		m.applyGroupFilter()
-		i = find()
+		if i = find(); i >= 0 {
+			name, _ := m.viewLabel()
+			m.flash = i18n.Tf("%s は View「%s」に入っていません（View はそのまま）", ref, name)
+		}
 	}
 	if i < 0 && !m.groupLocked && m.groupFilter != "" {
 		m.groupFilter = ""

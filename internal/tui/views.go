@@ -90,7 +90,7 @@ func (m *model) viewSessions() []mdl.Session {
 	ix := m.viewIndex()
 	out := make([]mdl.Session, 0, len(m.allSessions))
 	for _, s := range m.allSessions {
-		if ix.Has(m.viewSel, s) {
+		if ix.Has(m.viewSel, s) || s.SessionID == m.viewGuest {
 			out = append(out, s)
 		}
 	}
@@ -126,6 +126,7 @@ func (m *model) setViews(vs []views.View) {
 // pickView narrows everything to sel and remembers it.
 func (m *model) pickView(sel string) tea.Cmd {
 	m.viewSel = sel
+	m.viewGuest = ""
 	if f := viewFile(); f != "" {
 		_ = os.MkdirAll(filepath.Dir(f), 0o700)
 		_ = os.WriteFile(f, []byte(sel+"\n"), 0o600)

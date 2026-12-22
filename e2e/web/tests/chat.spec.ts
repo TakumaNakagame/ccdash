@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { api, chatURL, env, idle, menu, row, sessionOfKey, start, uniq, work } from "./helpers";
+import { api, barAction, chatURL, env, idle, menu, row, sessionOfKey, start, uniq, work } from "./helpers";
 
 // What the operator does inside one session's chat: read it, organize it,
 // look at its files and its terminal.
@@ -169,7 +169,7 @@ test("the file pane lists the session's directory and opens a file", async ({ pa
   const { sid } = await start(request, "files\n@say look at the files", { cwd: dir });
   await idle(request, sid);
   await page.goto(chatURL(sid));
-  await page.getByTitle("作業ディレクトリのファイルを横に表示").click();
+  await barAction(page, "ファイル");
   const entry = page.locator(".fv-row").filter({ hasText: "notes.md" });
   await expect(entry).toBeVisible();
   await entry.click();
@@ -180,7 +180,7 @@ test("the terminal view connects to claude's screen and types into it", async ({
   const { sid } = await start(request, "terminal\n@say on the terminal");
   await idle(request, sid);
   await page.goto(chatURL(sid));
-  await page.getByRole("link", { name: "ターミナル" }).click();
+  await barAction(page, "ターミナル");
   await expect(page.locator(".xterm")).toBeVisible();
   const box = page.getByPlaceholder("テキストを送信（日本語入力向け・Enter で送信+改行）");
   await box.fill("@say typed through xterm");

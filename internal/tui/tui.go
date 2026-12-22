@@ -128,6 +128,7 @@ type model struct {
 	// The Views and the one picked here (views.go).
 	viewDefs       []views.View
 	viewSel        string
+	viewGuest      string // a session outside the View shown anyway: the one jumped to (jumpToSession)
 	viewWin        viewWindow
 	viewsFetched   time.Time
 	childrenRoot   string

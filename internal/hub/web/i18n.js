@@ -336,6 +336,7 @@ const EN = {
   "このセッションは ccdash 上で動いていないため、ここからは回答できません": "This session isn't running in ccdash, so it can't be answered here",
   "📋 貼り付け（{0} 行）": "📋 Pasted ({0} lines)",
   "このセッションを持つ端末が見つかりません（オフラインかもしれません）": "No device has this session (it may be offline)",
+  "このセッションは View「{0}」に入っていません（View はそのまま）": "This session is not in the View “{0}” (the View stays)",
   "読み込めませんでした: ": "Couldn't load: ",
   "大きく開く": "Open large",
   "サイドバーで開く": "Open in the sidebar",
