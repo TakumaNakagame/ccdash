@@ -12,6 +12,7 @@ import (
 
 	"github.com/TakumaNakagame/ccdash/internal/fileview"
 	"github.com/TakumaNakagame/ccdash/internal/model"
+	"github.com/TakumaNakagame/ccdash/internal/sessfiles"
 	"github.com/TakumaNakagame/ccdash/internal/settings"
 	"github.com/TakumaNakagame/ccdash/internal/tunnel"
 )
@@ -24,6 +25,8 @@ import (
 //
 //	GET  /hub/fs/list?session=&dir=     tunnel only (portal)
 //	GET  /hub/fs/read?session=&path=    tunnel only (portal)
+//	POST /hub/fs/resolve                tunnel only (portal)
+//	GET  /hub/fs/session?session=       tunnel only (portal)
 //	POST /api/sessions/{id}/view        loopback only (ccdash mcp open_file)
 
 // fileGate says whether a tunnel request may use the file pane, and how
@@ -42,17 +45,88 @@ func fileGate(r *http.Request, cfg settings.Settings, local bool) (tree bool, wh
 	return true, ""
 }
 
-func (s *Server) fileRoot(r *http.Request) (model.Session, fileview.Root, int, error) {
-	sid := r.URL.Query().Get("session")
+// fileIndex opens a session's files: its cwd, and what else of its own may
+// be shown (internal/sessfiles).
+func (s *Server) fileIndex(r *http.Request, sid string) (model.Session, *sessfiles.Index, int, error) {
 	sess, ok, err := s.db.GetSession(r.Context(), sid)
 	if err != nil || !ok || sid == "" {
-		return model.Session{}, fileview.Root{}, http.StatusNotFound, errors.New("no such session")
+		return model.Session{}, nil, http.StatusNotFound, errors.New("no such session")
 	}
-	root, err := fileview.Open(sess.Cwd)
+	transcript := sess.TranscriptPath
+	if sess.Agent == model.AgentCodex {
+		transcript = "" // Codex's records have another shape
+	}
+	x, err := sessfiles.Open(r.Context(), sess.Cwd, transcript)
 	if err != nil {
-		return sess, root, http.StatusNotFound, err
+		return sess, nil, http.StatusNotFound, err
 	}
-	return sess, root, 0, nil
+	return sess, x, 0, nil
+}
+
+// treeGate is fileGate for what needs the whole tree; false = answered.
+func treeGate(w http.ResponseWriter, r *http.Request, cfg settings.Settings, local bool) bool {
+	tree, why := fileGate(r, cfg, local)
+	if why == "" && !tree {
+		why = "browsing files through the hub is OFF on this device (file_view = local)"
+	}
+	if why != "" {
+		http.Error(w, why, http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+// maxRefs caps the references one resolve request may carry.
+const maxRefs = 300
+
+// handleHubFSResolve says which of the paths in a session's replies are
+// files or directories the pane can open, and where.
+// POST /hub/fs/resolve {"session","refs":[…]} → {"refs":[sessfiles.Ref…]};
+// one that names nothing is left out.
+func (s *Server) handleHubFSResolve(w http.ResponseWriter, r *http.Request, cfg settings.Settings, local bool) {
+	if !treeGate(w, r, cfg, local) {
+		return
+	}
+	var body struct {
+		Session string   `json:"session"`
+		Refs    []string `json:"refs"`
+	}
+	if err := decodeJSONBody(r, &body); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(body.Refs) > maxRefs {
+		http.Error(w, "too many refs", http.StatusBadRequest)
+		return
+	}
+	_, x, code, err := s.fileIndex(r, body.Session)
+	if err != nil {
+		http.Error(w, err.Error(), code)
+		return
+	}
+	out := []sessfiles.Ref{}
+	for _, ref := range body.Refs {
+		if f, ok := x.Resolve(ref); ok {
+			out = append(out, f)
+		}
+	}
+	noStore(w)
+	writeOK(w, map[string]any{"refs": out})
+}
+
+// handleHubFSSession lists the files the session made or changed.
+// GET /hub/fs/session?session= → {"cwd","files":[sessfiles.File…]}.
+func (s *Server) handleHubFSSession(w http.ResponseWriter, r *http.Request, cfg settings.Settings, local bool) {
+	if !treeGate(w, r, cfg, local) {
+		return
+	}
+	sess, x, code, err := s.fileIndex(r, r.URL.Query().Get("session"))
+	if err != nil {
+		http.Error(w, err.Error(), code)
+		return
+	}
+	noStore(w)
+	writeOK(w, map[string]any{"cwd": sess.Cwd, "files": x.Files()})
 }
 
 // fileStatus maps fileview's errors to a status code.
@@ -76,30 +150,31 @@ func noStore(w http.ResponseWriter) {
 }
 
 func (s *Server) handleHubFSList(w http.ResponseWriter, r *http.Request, cfg settings.Settings, local bool) {
-	tree, why := fileGate(r, cfg, local)
-	if why == "" && !tree {
-		why = "browsing files through the hub is OFF on this device (file_view = local)"
-	}
-	if why != "" {
-		http.Error(w, why, http.StatusForbidden)
+	if !treeGate(w, r, cfg, local) {
 		return
 	}
-	sess, root, code, err := s.fileRoot(r)
+	sess, x, code, err := s.fileIndex(r, r.URL.Query().Get("session"))
 	if err != nil {
 		http.Error(w, err.Error(), code)
 		return
 	}
-	dir := r.URL.Query().Get("dir")
-	ents, more, err := root.List(dir)
+	at, err := x.Place(r.URL.Query().Get("dir"))
 	if err != nil {
 		http.Error(w, err.Error(), fileStatus(err))
 		return
 	}
-	rel, _ := root.Rel(dir)
+	ents, more, err := at.Root.List(at.Rel)
+	if err != nil {
+		http.Error(w, err.Error(), fileStatus(err))
+		return
+	}
+	for i := range ents {
+		ents[i].Path = at.Name(ents[i].Path)
+	}
 	noStore(w)
 	writeOK(w, map[string]any{
 		"cwd":     sess.Cwd,
-		"dir":     rel,
+		"dir":     at.Path,
 		"entries": ents,
 		"more":    more,
 	})
@@ -111,13 +186,12 @@ func (s *Server) handleHubFSRead(w http.ResponseWriter, r *http.Request, cfg set
 		http.Error(w, why, http.StatusForbidden)
 		return
 	}
-	sess, root, code, err := s.fileRoot(r)
+	sess, x, code, err := s.fileIndex(r, r.URL.Query().Get("session"))
 	if err != nil {
 		http.Error(w, err.Error(), code)
 		return
 	}
-	p := r.URL.Query().Get("path")
-	rel, err := root.Rel(p)
+	at, err := x.Place(r.URL.Query().Get("path"))
 	if err != nil {
 		http.Error(w, err.Error(), fileStatus(err))
 		return
@@ -125,12 +199,12 @@ func (s *Server) handleHubFSRead(w http.ResponseWriter, r *http.Request, cfg set
 	// The file open_file showed from this session may be read even where
 	// the tree may not (file_view = local through the hub, a home-directory
 	// cwd).
-	shown := sess.View != nil && sess.View.Path == rel
+	shown := sess.View != nil && sess.View.Path == at.Path
 	if !tree && !shown {
 		http.Error(w, "through the hub this device shows only the files ccdash mcp's open_file opened (file_view = local)", http.StatusForbidden)
 		return
 	}
-	f, err := root.Read(rel, shown)
+	f, err := at.Root.Read(at.Rel, shown || at.One)
 	if err != nil {
 		http.Error(w, err.Error(), fileStatus(err))
 		return

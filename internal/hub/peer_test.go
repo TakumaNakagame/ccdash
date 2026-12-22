@@ -89,7 +89,7 @@ func TestPeerAccess(t *testing.T) {
 		{"POST", d + "/api/tasks/sync"}, {"POST", d + "/api/tasks/import"}, {"POST", d + "/api/tasks/PROJ-1"},
 		{"GET", "/api/board"}, {"GET", "/api/prefs"}, {"POST", "/api/push/test"}, {"GET", d + "/hub/file"},
 		// The file pane is the operator's, never another device's (0012).
-		{"GET", d + "/hub/fs/list"}, {"GET", d + "/hub/fs/read"}, {"POST", d + "/api/sessions/abc/view"},
+		{"GET", d + "/hub/fs/list"}, {"GET", d + "/hub/fs/read"}, {"GET", d + "/hub/fs/session"}, {"POST", d + "/hub/fs/resolve"}, {"POST", d + "/api/sessions/abc/view"},
 		// The operator's notes for start_session briefs and a project's
 		// directory are a person's to edit: a device token changes none of
 		// them (nor reads the common note), not even with control access.

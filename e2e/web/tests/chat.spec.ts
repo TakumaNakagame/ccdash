@@ -170,10 +170,37 @@ test("the file pane lists the session's directory and opens a file", async ({ pa
   await idle(request, sid);
   await page.goto(chatURL(sid));
   await barAction(page, "ファイル");
+  await page.locator(".fv-lists").getByRole("button", { name: "フォルダ" }).click();
   const entry = page.locator(".fv-row").filter({ hasText: "notes.md" });
   await expect(entry).toBeVisible();
   await entry.click();
   await expect(page.locator("article.doc h1")).toHaveText("Heading from e2e");
+});
+
+test("the file pane opens on the session's own files, and paths in a reply open them", async ({ page, request }) => {
+  const dir = path.join(work, uniq("project"));
+  const made = path.join(dir, "local-llm");
+  fs.mkdirSync(path.join(dir, "someone-elses-repo"), { recursive: true });
+  const bash = JSON.stringify({ command: `mkdir -p ${made} && cd ${made} && cat > 01-決裁資料.md` });
+  const { sid } = await start(request, `files\n@tool Bash ${bash}\n@say 資料は \`01-決裁資料.md\` と \`${made}/\` です。\`nowhere.md\` はありません`, { cwd: dir });
+  fs.mkdirSync(made, { recursive: true });
+  fs.writeFileSync(path.join(made, "01-決裁資料.md"), "# 決裁資料\n");
+  await idle(request, sid);
+  await page.goto(chatURL(sid));
+  await barAction(page, "ファイル");
+  const own = page.locator(".fv-own .fv-row");
+  await expect(own).toHaveCount(1);
+  await expect(own).toContainText("01-決裁資料.md");
+  await expect(page.locator("#side, dialog.viewer").getByText("someone-elses-repo")).toHaveCount(0);
+  await page.locator(".viewer-bar").getByRole("button", { name: "閉じる" }).click();
+  const links = page.locator(".file-link");
+  await expect(links).toHaveCount(2);
+  await links.first().click();
+  await expect(page.locator("article.doc h1")).toHaveText("決裁資料");
+  await page.locator(".viewer-bar").getByRole("button", { name: "閉じる" }).click();
+  await links.nth(1).click();
+  await expect(page.locator(".fv-dir")).toHaveText("local-llm");
+  await expect(page.locator(".fv-row").filter({ hasText: "01-決裁資料.md" }).last()).toBeVisible();
 });
 
 test("the terminal view connects to claude's screen and types into it", async ({ page, request }) => {

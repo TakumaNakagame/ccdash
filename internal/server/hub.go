@@ -195,6 +195,12 @@ func (s *Server) tunnelHandler(local bool) http.Handler {
 		case r.Method == http.MethodGet && r.URL.Path == "/hub/fs/read":
 			s.handleHubFSRead(w, r, cfg, local)
 			return
+		case r.Method == http.MethodPost && r.URL.Path == "/hub/fs/resolve":
+			s.handleHubFSResolve(w, r, cfg, local)
+			return
+		case r.Method == http.MethodGet && r.URL.Path == "/hub/fs/session":
+			s.handleHubFSSession(w, r, cfg, local)
+			return
 		case r.Method == http.MethodGet && r.URL.Path == "/hub/subagents":
 			s.handleHubSubagents(w, r)
 			return

@@ -3142,68 +3142,120 @@ function linkify(el) {
   return el;
 }
 
-// replyPath reads a file path out of a reply's text: relative to the
-// session's cwd ("docs/a.md", "./main.go", with `code` also a bare
-// "main.go"), or absolute under that cwd, with an optional ":line"
-// (":line:col"). Never one with a "." / ".." part, "~", a URL or an
-// absolute path outside the cwd — the pane would refuse them anyway, so
-// they stay text. bare = a lone file name counts (inline code only; in
-// prose it must hold a "/").
-function replyPath(s, cwd, bare) {
-  let p = String(s).trim(), line = 0;
-  const m = p.match(/^(.*?):(\d+)(?::\d+)?$/);
-  if (m) { p = m[1]; line = +m[2]; }
-  if (!p || p.length > 300 || p.includes("://") || /[\s\\"'<>|*?`$]/.test(p) || p.startsWith("~")) return null;
-  if (p.startsWith("/")) {
-    const root = String(cwd || "").replace(/\/+$/, "");
-    if (!root || !p.startsWith(root + "/")) return null;
-    p = p.slice(root.length + 1);
+// Files named in a reply. The rules for what a path means live on the
+// machine that has the files (POST /hub/fs/resolve, internal/sessfiles):
+// the page only picks out what looks like a path, asks, and links what
+// was found — a name that leads nowhere stays text. refLike / proseRefs
+// have a twin in the Android app; both run testdata/fileref.json.
+// >>> fileref
+// refLike: could this inline `code` be a file or a directory?
+function refLike(s) {
+  const p = String(s).trim();
+  if (p.length < 3 || p.length > 300 || /[\s"'<>|*?`$\\=;]/.test(p) || p.includes("://")) return false;
+  return p.includes("/") || /\.[A-Za-z][A-Za-z0-9]{0,9}(:\d+(-\d+)?(:\d+)?|#L\d+(-L?\d+)?)?$/.test(p);
+}
+// proseRefs finds the paths in plain text: runs of path characters that
+// hold a "/". What touches one (日本語, a bracket, a space) ends it, and
+// sentence punctuation at its end isn't part of it.
+function proseRefs(text) {
+  const out = [];
+  for (const m of String(text).matchAll(/[\w./@+:~#-]+/g)) {
+    const ref = m[0].replace(/[.,:;]+$/, "");
+    if (ref.includes("/") && refLike(ref)) out.push({ at: m.index, ref });
   }
-  p = p.replace(/^(\.\/)+/, "");
-  const parts = p.split("/");
-  if (parts.some((x) => x === "" || x === "." || x === "..")) return null;
-  if (parts.length < 2 && !bare) return null;
-  // The last part needs an extension with a letter: "v1.6.0" and "1.5" stay text.
-  if (!/^[\w@+-][\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,9}$/.test(parts[parts.length - 1])) return null;
-  if (parts.some((x) => !/^[\w.@+-]+$/.test(x))) return null;
-  return { path: p, line };
+  return out;
+}
+// <<< fileref
+
+// askRefs asks one session's machine about paths, many replies at a time:
+// answer(ref → {path, line, dir, more} | null) is called at once for what
+// is known. "Not there" is asked again after a while — the file may come.
+const refMemo = new Map(); // "<dev>\t<sid>" → {known: Map, queue: Set, waiting: []}
+const REF_RETRY_MS = 60 * 1000;
+function askRefs(devId, sid, refs, answer) {
+  const key = devId + "\t" + sid;
+  let m = refMemo.get(key);
+  if (!m) refMemo.set(key, m = { known: new Map(), queue: new Set(), waiting: [], timer: 0, off: false });
+  const fresh = (r) => { const k = m.known.get(r); return k && (k.hit || Date.now() - k.at < REF_RETRY_MS); };
+  const hit = (r) => m.known.get(r)?.hit || null;
+  if (m.off || refs.every(fresh)) return answer(hit);
+  refs.forEach((r) => { if (!fresh(r)) m.queue.add(r); });
+  m.waiting.push(() => answer(hit));
+  if (m.timer) return;
+  m.timer = setTimeout(async () => {
+    m.timer = 0;
+    const ask = [...m.queue], done = m.waiting;
+    m.queue = new Set();
+    m.waiting = [];
+    try {
+      for (let i = 0; i < ask.length; i += 100) {
+        const part = ask.slice(i, i + 100);
+        const j = await dev(devId).post("/hub/fs/resolve", { session: sid, refs: part });
+        const got = new Map((j.refs || []).map((r) => [r.ref, r]));
+        for (const r of part) m.known.set(r, { hit: got.get(r) || null, at: Date.now() });
+      }
+    } catch (e) {
+      // An older collector, or files are OFF there: no links from it.
+      if (e.status === 403 || e.status === 404) m.off = true;
+    }
+    done.forEach((f) => f());
+  }, 60);
 }
 
-// fileLinks makes the file paths in a rendered reply open the file pane
-// (open(path, {line})): an inline `code` that is one path, and paths in
-// the prose. Code blocks and existing links are left alone.
-function fileLinks(el, cwd, open) {
-  const link = (f, ...kids) => h("button", { type: "button", class: "file-link", title: T("横に開く: {0}", f.path + (f.line ? ":" + f.line : "")),
-    onclick: (e) => { e.preventDefault(); e.stopPropagation(); open(f.path, { line: f.line }); } }, ...kids);
-  for (const c of [...el.querySelectorAll("code")]) {
-    if (c.closest("pre, a, button")) continue;
-    const f = replyPath(c.textContent, cwd, true);
-    if (f) c.replaceWith(link(f, c.cloneNode(true)));
+// fileLinks makes the paths in a rendered reply open the file pane
+// (open(path, {line, dir})): inline `code` and paths in the prose. Code
+// blocks and existing links are left alone.
+function fileLinks(el, ask, open) {
+  const codes = [], texts = [], refs = new Set();
+  for (const c of el.querySelectorAll("code")) {
+    if (c.closest("pre, a, button") || !refLike(c.textContent)) continue;
+    codes.push(c);
+    refs.add(c.textContent.trim());
   }
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => n.parentElement?.closest("a, button, pre, code, textarea, input") ? NodeFilter.FILTER_REJECT
       : n.data.includes("/") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
   });
-  const nodes = [];
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
-  for (const n of nodes) {
-    const frag = document.createDocumentFragment();
-    let at = 0;
-    // An ASCII run of path characters; what touches it (日本語, a bracket,
-    // a space) ends it, and sentence punctuation at its end isn't part of it.
-    for (const m of n.data.matchAll(/[\w./@+:-]+/g)) {
-      const tok = m[0].replace(/[.,:;]+$/, "");
-      if (m.index > 0 && /[\w.\/~-]/.test(n.data[m.index - 1])) continue;
-      const f = tok.includes("/") ? replyPath(tok, cwd, false) : null;
-      if (!f) continue;
-      frag.append(n.data.slice(at, m.index), link(f, tok));
-      at = m.index + tok.length;
-    }
-    if (!at) continue;
-    frag.append(n.data.slice(at));
-    n.replaceWith(frag);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const found = proseRefs(n.data);
+    if (!found.length) continue;
+    texts.push([n, found]);
+    found.forEach((f) => refs.add(f.ref));
   }
+  if (!refs.size) return el;
+  const link = (f, ...kids) => h("button", { type: "button", class: "file-link",
+    title: f.more ? T("候補が {0} 件あります", f.more.length + 1) : f.dir ? T("フォルダを横に開く: {0}", f.path) : T("横に開く: {0}", f.path + (f.line ? ":" + f.line : "")),
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); if (f.more) pickFile(f, open); else open(f.path, { line: f.line, dir: f.dir }); } }, ...kids);
+  ask([...refs], (hit) => {
+    for (const c of codes) {
+      const f = hit(c.textContent.trim());
+      if (f) c.replaceWith(link(f, c.cloneNode(true)));
+    }
+    for (const [n, found] of texts) {
+      const frag = document.createDocumentFragment();
+      let at = 0;
+      for (const { at: i, ref } of found) {
+        const f = hit(ref);
+        if (!f) continue;
+        frag.append(n.data.slice(at, i), link(f, ref));
+        at = i + ref.length;
+      }
+      if (!at) continue;
+      frag.append(n.data.slice(at));
+      n.replaceWith(frag);
+    }
+  });
   return el;
+}
+
+// pickFile asks which file a name in a reply means when several fit.
+function pickFile(f, open) {
+  dialog((body, close) => {
+    body.append(h("h1", {}, T("どのファイルを開きますか？")), h("div", { class: "muted small" }, f.ref),
+      h("div", { class: "fv-pick" }, ...[f.path, ...f.more].map((p) =>
+        h("button", { type: "button", class: "btn", onclick: () => { close(); open(p, { line: f.line }); } }, p))),
+      h("div", { class: "actions" }, h("button", { class: "btn", value: "cancel", formnovalidate: true }, T("キャンセル"))));
+  });
 }
 
 function md(text) {
@@ -3761,8 +3813,8 @@ function fmtSize(n) {
 // ---- the file pane (docs/decisions/0012-file-viewer.md) ----
 
 // openFilePane shows a session's files beside the chat — in the preview
-// sidebar's place (#side; a full-screen sheet on a phone): a tree of the
-// session's working directory and one file, Markdown rendered (marked +
+// sidebar's place (#side; a full-screen sheet on a phone): the files the
+// session made, a tree of its working directory, and one file, Markdown rendered (marked +
 // DOMPurify), code and text with line numbers, images inline, HTML in a
 // sandboxed frame, anything else as a download card. Everything is read
 // from the device that holds the session (/hub/fs/list, /hub/fs/read),
@@ -3828,7 +3880,8 @@ const VIEW_FRESH_MS = 30 * 60 * 1000;
 function openFilePane(devId, sid, opts = {}) {
   if (filePaneCur && filePaneCur.dev === devId && filePaneCur.sid === sid && filePaneCur.alive()) {
     if (opts.owner) filePaneCur.owner = opts.owner;
-    if (opts.path) filePaneCur.show(opts.path, opts);
+    if (opts.dir) filePaneCur.showDir(opts.path);
+    else if (opts.path) filePaneCur.show(opts.path, opts);
     else filePaneCur.setTree(true);
     return filePaneCur;
   }
@@ -3843,10 +3896,11 @@ function fvJoin(dir, href) {
     if (!part || part === ".") continue;
     if (part === "..") { if (!out.length) return null; out.pop(); } else out.push(part);
   }
-  return out.join("/");
+  // A file outside the working directory goes by its absolute path.
+  return (dir.startsWith("/") && !href.startsWith("/") ? "/" : "") + out.join("/");
 }
 
-function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", owner = null, insert = null } = {}) {
+function filePane(devId, sid, { path = "", dir = false, line = 0, heading = "", from = "", owner = null, insert = null } = {}) {
   const enc = encodeURIComponent;
   const base = `/api/d/${devId}/hub/fs/`;
   const readURL = (p, extra = "") => `${base}read?session=${enc(sid)}&path=${enc(p)}${extra}`;
@@ -3891,7 +3945,6 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
       ul.replaceChildren(h("li", { class: "muted small fv-msg" }, fvError(e.status, e.message)));
       return;
     }
-    if (!dir) treeEl.dataset.cwd = j.cwd || "";
     const rows = (j.entries || []).map((e) => {
       const li = h("li");
       const b = h("button", { type: "button", class: "fv-row" + (e.denied ? " denied" : ""), title: e.denied ? T("開けません: ") + e.denied : e.path,
@@ -3918,11 +3971,53 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
     if (!rows.length) rows.push(h("li", { class: "muted small fv-msg" }, T("空のフォルダです")));
     ul.replaceChildren(...rows);
   }
-  const rootUl = h("ul");
-  treeEl.append(rootUl);
-  let treeLoaded = false;
-  // The tree and the file take the whole pane in turn: the ファイル
-  // button (no path) shows the tree, picking a file swaps to it, the tree
+  // Two lists take turns: the session's own files (what it wrote or
+  // changed, newest first — what one usually looks for) and the folders,
+  // from the working directory or from one a reply named.
+  const ownUl = h("ul", { class: "fv-own" }), rootUl = h("ul");
+  const ownBtn = h("button", { type: "button", class: "btn small", onclick: () => pickList("own") }, T("このセッションのファイル"));
+  const dirsBtn = h("button", { type: "button", class: "btn small", onclick: () => pickList("dirs", "") }, T("フォルダ"));
+  const dirHead = h("div", { class: "fv-dir muted small mono", hidden: true });
+  treeEl.append(h("div", { class: "seg fv-lists", role: "group", "aria-label": T("一覧の切り替え") }, ownBtn, dirsBtn), dirHead, ownUl, rootUl);
+  let list = "", rootDir = null;
+  async function loadOwn() {
+    if (!ownUl.children.length) ownUl.replaceChildren(h("li", { class: "muted small fv-msg" }, T("読み込み中…")));
+    let j;
+    try {
+      j = await dev(devId).get(`/hub/fs/session?session=${enc(sid)}`);
+    } catch (e) {
+      if (closed || list !== "own") return;
+      // An older collector has only the folders.
+      if (e.status === 403 || e.status === 404) { ownBtn.hidden = true; pickList("dirs", ""); }
+      else ownUl.replaceChildren(h("li", { class: "muted small fv-msg" }, fvError(e.status, e.message)));
+      return;
+    }
+    const files = j.files || [];
+    ownUl.replaceChildren(...files.map((f) => {
+      const at = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
+      const b = h("button", { type: "button", class: "fv-row" + (f.path === cur ? " cur" : ""), title: f.path, onclick: () => show(f.path) },
+        fileIcon(f.name), h("span", { class: "grow" }, f.name, at ? h("span", { class: "fv-at muted" }, at) : null),
+        h("span", { class: "muted" }, new Date(f.mtime).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })));
+      b.dataset.path = f.path;
+      return h("li", {}, b);
+    }));
+    if (!files.length) ownUl.replaceChildren(h("li", { class: "muted small fv-msg" }, T("このセッションが作ったり変えたりしたファイルはまだありません")));
+  }
+  function pickList(which, dir) {
+    list = which;
+    ownUl.hidden = which !== "own";
+    rootUl.hidden = which === "own";
+    ownBtn.classList.toggle("on", which === "own");
+    dirsBtn.classList.toggle("on", which !== "own");
+    ownBtn.setAttribute("aria-pressed", String(which === "own"));
+    dirsBtn.setAttribute("aria-pressed", String(which !== "own"));
+    if (which === "own") { dirHead.hidden = true; loadOwn(); return; }
+    if (rootDir !== dir) { rootDir = dir; buttons.clear(); loadDir(dir, rootUl); }
+    dirHead.hidden = !dir;
+    dirHead.textContent = dir;
+  }
+  // The lists and the file take the whole pane in turn: the ファイル
+  // button (no path) shows the lists, picking a file swaps to it, the tree
   // button goes back (and, with a file open, forth again).
   function setTree(on) {
     if (!on && !cur) on = true; // nothing to show instead
@@ -3930,10 +4025,18 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
     content.hidden = on;
     treeBtn.classList.toggle("on", on);
     treeBtn.title = treeBtn.ariaLabel = on && cur ? T("ファイルに戻る") : T("ファイルの一覧に戻る");
-    if (on && !treeLoaded) { treeLoaded = true; loadDir("", rootUl); }
-    if (on) requestAnimationFrame(() => buttons.get(cur)?.scrollIntoView({ block: "nearest" }));
+    if (on) {
+      if (!list || list === "own") pickList("own");
+      for (const b of ownUl.querySelectorAll(".fv-row")) b.classList.toggle("cur", b.dataset.path === cur);
+      requestAnimationFrame(() => buttons.get(cur)?.scrollIntoView({ block: "nearest" }));
+    }
   }
-  if (!path) setTree(true); // else show() below takes the pane
+  function showDir(d) {
+    pickList("dirs", d === "." ? "" : d);
+    setTree(true);
+  }
+  if (dir) showDir(path);
+  else if (!path) setTree(true); // else show() below takes the pane
 
   // ---- one file ----
   async function fetchFile(p, ims) {
@@ -4062,6 +4165,7 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
     dev: devId, sid, owner,
     alive: () => !closed && box.isConnected,
     show,
+    showDir,
     setTree,
     close() {
       if (closed) return;
@@ -4072,7 +4176,7 @@ function filePane(devId, sid, { path = "", line = 0, heading = "", from = "", ow
       if (filePaneCur === api) filePaneCur = null;
     },
   };
-  if (path) show(path, { line, heading, from });
+  if (path && !dir) show(path, { line, heading, from });
   return api;
 }
 
@@ -4149,7 +4253,7 @@ function renderItem(it, ctx) {
   if (!el) return el;
   linkify(el);
   // File paths in a reply open the file pane (not in a grid tile).
-  if (it.kind === "assistant" && ctx?.openFile && ctx.cwd?.()) fileLinks(el, ctx.cwd(), ctx.openFile);
+  if (it.kind === "assistant" && ctx?.openFile && ctx.askRefs) fileLinks(el, ctx.askRefs, ctx.openFile);
   return el;
 }
 
@@ -6605,7 +6709,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
   const paneOwner = {};
   const openFiles = (path, o = {}) => {
     if (!sid && !o.sid) return;
-    openFilePane(o.dev || id, o.sid || sid, { path, line: o.line, heading: o.heading, from: o.from, owner: paneOwner,
+    openFilePane(o.dev || id, o.sid || sid, { path, dir: o.dir, line: o.line, heading: o.heading, from: o.from, owner: paneOwner,
       insert: (o.dev || id) === id && (o.sid || sid) === sid ? insertPath : null });
   };
   const insertPath = (p) => {
@@ -6615,7 +6719,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.focus();
   };
-  const filesBtn = tile ? null : h("button", { class: "btn small bar-more", type: "button", hidden: true, title: T("作業ディレクトリのファイルを横に表示"), onclick: () => openFiles("") },
+  const filesBtn = tile ? null : h("button", { class: "btn small bar-more", type: "button", hidden: true, title: T("このセッションのファイルを横に表示"), onclick: () => openFiles("") },
     icon("folder"), h("span", { class: "hide-sm" }, T("ファイル")));
   bucket.push(() => { if (filePaneCur?.owner === paneOwner) filePaneCur.close(); });
   let lastUsage = null;
@@ -6895,7 +6999,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     hosted: () => hosted,
     fileURL: (path) => sid ? `/api/d/${id}/hub/file?session=${encodeURIComponent(sid)}&path=${encodeURIComponent(path)}` : null,
     openFile: tile ? null : (path, o) => openFiles(path, o),
-    cwd: () => session?.cwd || "",
+    askRefs: (refs, answer) => { if (sid) askRefs(id, sid, refs, answer); },
     runBang: (cmd) => {
       if (!hosted || !ptyKey) return toast(T("このセッションは ccdash 上で動いていないため実行できません"), 4000);
       if (promptEl.childElementCount) return toast(T("Claude が選択を待っています。先に上のカードで回答してください"), 4000);
