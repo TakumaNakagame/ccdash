@@ -37,7 +37,13 @@ export async function sessionOfKey(request: APIRequestContext, key: string): Pro
 }
 
 export async function start(request: APIRequestContext, prompt: string, extra: Record<string, unknown> = {}): Promise<{ key: string; sid: string }> {
-  const r = await request.post(api("/pty/start"), { data: { cwd: work, prompt, ...extra } });
+  const post = () => request.post(api("/pty/start"), { data: { cwd: work, prompt, ...extra } });
+  let r = await post();
+  // The specs share one collector and its rate limit; a 429 started nothing.
+  for (let i = 0; i < 10 && r.status() === 429; i++) {
+    await new Promise((done) => setTimeout(done, 500));
+    r = await post();
+  }
   expect(r.ok(), `POST /pty/start: ${r.status()} ${await r.text()}`).toBeTruthy();
   const key: string = (await r.json()).ptyKey;
   return { key, sid: await sessionOfKey(request, key) };

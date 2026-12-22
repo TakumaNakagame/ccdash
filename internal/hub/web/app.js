@@ -354,33 +354,81 @@ function openSplit() {
   view.replaceChildren();
   const left = h("div", { class: "split-list" });
   const right = h("div", { class: "split-main" });
-  const handle = h("div", { class: "split-handle", title: T("ドラッグで幅を変更（ダブルクリックで初期値、← → キーでも調整）"), tabindex: "0", role: "separator", "aria-orientation": "vertical" });
-  const box = h("div", { class: "split" }, left, handle, right);
-  // Width of the list in percent: what the operator dragged to, else the
-  // device's own TUI pane_ratio (the list's share of list + work, as the
-  // TUI draws it beside the task pane or without it), else 34.
-  let w = 34, saved = null, fallback = 34;
-  try { saved = +localStorage.getItem("ccdash.listWidth") || null; } catch {}
-  const setW = (v) => { w = Math.min(75, Math.max(15, v)); box.style.setProperty("--list-w", w + "%"); handle.setAttribute("aria-valuenow", String(Math.round(w))); };
-  const save = () => { try { localStorage.setItem("ccdash.listWidth", String(Math.round(w))); } catch {} };
-  setW(saved || fallback);
-  // Read it even with a stored width: a double-click goes back to it.
-  if (id) paneRatio(id).then((r) => { if (r) { fallback = r.listShare; if (!saved) setW(fallback); } });
+  const box = h("div", { class: "split" }, left, right);
+  view.append(box);
+  left.after(paneHandle("list", box));
+  split = { filter: hostFilter, left, right, cleanup: [] };
+  devicePage({ mount: left, bucket: split.cleanup, compact: true });
+}
+
+// Pane widths. Each pane keeps its own width in pixels, per browser (it
+// suits this screen, not the person's other ones): changing one never moves
+// another — the chat between them takes or gives the room. Proportions
+// (pane_ratio) are the TUI's alone. The CSS holds each pane's default and
+// its limits; a window too small for the picks squeezes them for as long as
+// it is, without changing what is kept.
+//   right: docked at the window's right edge, else at its box's left edge
+//   old:   the key of the percentage kept before (converted once)
+const PANES = {
+  list: { css: "--list-w", key: "ccdash.listPx", old: "ccdash.listWidth", min: 280 },
+  rail: { css: "--rail-w", key: "ccdash.railPx", old: "ccdash.orchRailWidth", min: 200 },
+  tasks: { css: "--tasks-pick", key: "ccdash.tasksPx", old: "ccdash.tasksWidth", min: 240, right: true },
+  kids: { css: "--kids-pick", key: "ccdash.kidsPx", old: "ccdash.tasksWidth", min: 240, right: true },
+  side: { css: "--side-pick", key: "ccdash.sidePx", old: "ccdash.sideWidth", min: 320, right: true },
+};
+const PANE_MAIN_MIN = 372; // the chat's 360px and the bar beside it
+
+function setPaneWidth(name, px) {
+  const st = document.documentElement.style;
+  if (px == null) st.removeProperty(PANES[name].css);
+  else st.setProperty(PANES[name].css, Math.round(px) + "px");
+}
+
+// paneHandle is the bar that sets a pane's width: drag it, or ← → while it
+// has the focus; a double-click goes back to the default. ref is the box
+// the pane's old percentage was of (none = the window).
+function paneHandle(name, ref = null) {
+  const p = PANES[name];
+  const handle = h("div", { class: "split-handle" + (p.right ? " pane-handle" : ""), "data-pane": name, title: T("ドラッグで幅を変更（ダブルクリックで初期値、← → キーでも調整）"), tabindex: "0", role: "separator", "aria-orientation": "vertical" });
+  let kept = null;
+  try {
+    kept = +localStorage.getItem(p.key) || null;
+    const pct = kept ? 0 : +localStorage.getItem(p.old) || 0;
+    if (pct) {
+      kept = Math.round((pct / 100) * (ref?.getBoundingClientRect().width || innerWidth));
+      localStorage.setItem(p.key, String(kept));
+    }
+  } catch {}
+  setPaneWidth(name, kept);
+  const pane = () => (p.right ? handle.parentElement : handle.previousElementSibling);
+  const cur = () => pane().getBoundingClientRect().width;
+  // The most a pane may take: up to the chat's minimum, never into the pane
+  // on the other side.
+  const limit = () => {
+    if (!p.right) return handle.parentElement.getBoundingClientRect().width - PANE_MAIN_MIN;
+    const left = document.querySelector(".split:not(.folded) > .split-list");
+    return innerWidth - (left?.getBoundingClientRect().width || 0) - PANE_MAIN_MIN;
+  };
+  let frame = 0;
+  const set = (px) => {
+    setPaneWidth(name, Math.max(p.min, Math.min(px, Math.max(limit(), Math.min(cur(), px)))));
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; window.dispatchEvent(new Event("resize")); });
+  };
+  // Keep what is shown: a limit may have stopped it short of the pointer.
+  const save = () => { try { localStorage.setItem(p.key, String(Math.round(cur()))); } catch {} };
   handle.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
-    box.classList.add("dragging");
-    const rect = box.getBoundingClientRect();
-    const move = (ev) => setW(((ev.clientX - rect.left) / rect.width) * 100);
+    document.body.classList.add("pane-resizing");
+    handle.classList.add("dragging");
+    const from = e.clientX, was = cur();
+    const move = (ev) => set(was + (p.right ? from - ev.clientX : ev.clientX - from));
     const up = () => {
-      box.classList.remove("dragging");
+      document.body.classList.remove("pane-resizing");
+      handle.classList.remove("dragging");
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
-      // Keep what is shown: the CSS minimums (list 280px, chat 360px) may
-      // have stopped the drag short of the pointer.
-      setW((left.getBoundingClientRect().width / box.getBoundingClientRect().width) * 100);
-      saved = w;
       save();
     };
     handle.addEventListener("pointermove", move);
@@ -388,46 +436,17 @@ function openSplit() {
     handle.addEventListener("pointercancel", up);
   });
   handle.addEventListener("dblclick", () => {
-    saved = null;
-    try { localStorage.removeItem("ccdash.listWidth"); } catch {}
-    setW(fallback);
+    try { localStorage.removeItem(p.key); localStorage.removeItem(p.old); } catch {}
+    setPaneWidth(name, null);
+    window.dispatchEvent(new Event("resize"));
   });
   handle.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    setW(w + (e.key === "ArrowLeft" ? -2 : 2));
-    saved = w;
+    set(cur() + ((e.key === "ArrowLeft") === !!p.right ? 16 : -16));
     save();
   });
-  view.append(box);
-  split = { filter: hostFilter, left, right, cleanup: [] };
-  devicePage({ mount: left, bucket: split.cleanup, compact: true });
-}
-
-// parsePaneRatio mirrors settings.ParsePaneRatio: "list:work:tasks", any
-// positive numbers, scaled to 100 with every column ≥ 10% (the work pane
-// takes the rounding). listShare is the list's percent of list + work.
-function parsePaneRatio(v) {
-  const f = String(v ?? "").split(/[:/ ,]+/).filter(Boolean);
-  if (f.length !== 3 || !f.every((x) => /^\d+$/.test(x) && +x > 0)) return null;
-  const sum = f.reduce((a, x) => a + +x, 0);
-  const n = f.map((x) => Math.max(Math.floor((+x * 100) / sum), 10));
-  n[1] += 100 - n[0] - n[1] - n[2];
-  if (n[1] < 10) return null;
-  return { list: n[0], work: n[1], tasks: n[2], listShare: Math.floor((n[0] * 100) / Math.max(1, n[0] + n[1])) };
-}
-
-// paneRatio reads a device's pane_ratio (the TUI's column widths) from its
-// settings view; a minute's memo keeps route changes cheap.
-const ratioMemo = new Map(); // device id → { at, p }
-function paneRatio(id) {
-  const m = ratioMemo.get(id);
-  if (m && Date.now() - m.at < 60000) return m.p;
-  const p = dev(id).get("/hub/settings")
-    .then((rows) => parsePaneRatio(rows?.find?.((r) => r.key === "pane_ratio")?.value))
-    .catch(() => null);
-  ratioMemo.set(id, { at: Date.now(), p });
-  return p;
+  return handle;
 }
 
 let beforeGrid = "#/";
@@ -475,7 +494,6 @@ function route() {
     setHostFilter(inDevice ? parts[1] : savedHostFilter(), false);
     listHash = location.hash;
   }
-  paintTaskScope();
   if (parts[0] === "o") { paintListFold(); return orchRoute(parts); }
   if ((inDevice || parts[0] === "s") && wideQuery.matches) {
     if (!split || split.filter !== hostFilter) openSplit();
@@ -3774,7 +3792,7 @@ async function previewFile(url, path, mode = previewMode()) {
     h("a", { class: "btn small", href: url, download: name }, icon("download"), h("span", { class: "hide-sm" }, T("ダウンロード"))));
   if (mode === "side") {
     document.querySelector("#side")?.remove();
-    const side = h("aside", { id: "side", class: "viewer side" }, sideHandle(), bar, content);
+    const side = h("aside", { id: "side", class: "viewer side" }, paneHandle("side"), bar, content);
     close = () => { side.remove(); document.body.classList.remove("side-open"); };
     document.body.append(side);
     document.body.classList.add("side-open");
@@ -3827,56 +3845,6 @@ function fmtSize(n) {
 // pane is visible the open file is re-read with If-Modified-Since (304 =
 // unchanged), so a draft being written updates in place. One pane at a
 // time; opening another session's file replaces it.
-// The right pane's width (#side: the file pane and the preview sidebar):
-// dragged on its left edge like the session list, kept per browser in
-// localStorage (ccdash.sideWidth, percent of the window); the CSS keeps
-// it ≥ 320px and leaves the page ≥ 400px. Double-click = the default.
-const sideWidthKey = "ccdash.sideWidth";
-function setSidePick(pct) {
-  if (pct == null) document.documentElement.style.removeProperty("--side-pick");
-  else document.documentElement.style.setProperty("--side-pick", Math.min(85, Math.max(15, pct)).toFixed(1) + "vw");
-}
-try { setSidePick(+localStorage.getItem(sideWidthKey) || null); } catch {}
-function sideHandle() {
-  const handle = h("div", { class: "split-handle side-handle", title: T("ドラッグで幅を変更（ダブルクリックで初期値、← → キーでも調整）"), tabindex: "0", role: "separator", "aria-orientation": "vertical" });
-  const cur = () => (parseFloat(getComputedStyle(handle.parentElement).width) / innerWidth) * 100;
-  const save = () => { try { localStorage.setItem(sideWidthKey, cur().toFixed(1)); } catch {} };
-  let frame = 0;
-  const relayout = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; window.dispatchEvent(new Event("resize")); }); };
-  handle.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    handle.setPointerCapture(e.pointerId);
-    document.body.classList.add("side-resizing");
-    const move = (ev) => { setSidePick(((innerWidth - ev.clientX) / innerWidth) * 100); relayout(); };
-    const up = () => {
-      document.body.classList.remove("side-resizing");
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", up);
-      handle.removeEventListener("pointercancel", up);
-      // Keep what is shown: the CSS limits may have stopped the drag short.
-      setSidePick(cur());
-      save();
-      relayout();
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", up);
-    handle.addEventListener("pointercancel", up);
-  });
-  handle.addEventListener("dblclick", () => {
-    try { localStorage.removeItem(sideWidthKey); } catch {}
-    setSidePick(null);
-    relayout();
-  });
-  handle.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    setSidePick(cur() + (e.key === "ArrowLeft" ? 1 : -1));
-    save();
-    relayout();
-  });
-  return handle;
-}
-
 let filePaneCur = null;
 // open_file calls this browser has shown ("<dev>\t<sid>" → at, ms); one
 // older than VIEW_FRESH_MS no longer opens by itself (the chat's card does).
@@ -3928,7 +3896,7 @@ function filePane(devId, sid, { path = "", dir = false, line = 0, heading = "", 
   let box, dlg = null;
   if (wide) {
     document.querySelector("#side")?.remove();
-    box = h("aside", { id: "side", class: "viewer side fv", "aria-label": T("ファイル") }, sideHandle(), bar, main);
+    box = h("aside", { id: "side", class: "viewer side fv", "aria-label": T("ファイル") }, paneHandle("side"), bar, main);
     document.body.append(box);
     document.body.classList.add("side-open");
   } else {
@@ -5914,7 +5882,7 @@ function kidsPane(id, sid, bucket, { noGlobal = false } = {}) {
     icon("tree"), h("span", { class: "hide-sm" }, T("子セッション")), count);
   const title = h("span", { class: "grow" }, T("子セッション"));
   const body = h("div", { class: "kids-body" });
-  const el = h("aside", { id: "kidspane", "aria-label": T("子セッション") },
+  const el = h("aside", { id: "kidspane", "aria-label": T("子セッション") }, paneHandle("kids"),
     h("div", { class: "task-bar" }, title,
       h("button", { class: "btn small icon", title: T("閉じる"), "aria-label": T("閉じる"), onclick: () => setOpen(false, true) }, icon("x"))),
     body);
@@ -6163,48 +6131,6 @@ function closeOrchSplit() {
   orchSplit = null;
 }
 
-// orchRailHandle: the bar between the 統括 rail and the chat. Drag it (or
-// ← → when focused) to set the rail's width; it is kept per browser, and a
-// double-click goes back to the default.
-const orchRailWidthKey = "ccdash.orchRailWidth", ORCH_RAIL_DEFAULT = 26;
-function orchRailHandle(box, left) {
-  const handle = h("div", { class: "split-handle", title: T("ドラッグで幅を変更（ダブルクリックで初期値、← → キーでも調整）"), tabindex: "0", role: "separator", "aria-orientation": "vertical" });
-  let w = ORCH_RAIL_DEFAULT, frame = 0;
-  const relayout = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; window.dispatchEvent(new Event("resize")); }); };
-  const setW = (v) => { w = Math.min(70, Math.max(12, v)); box.style.setProperty("--rail-w", w + "%"); handle.setAttribute("aria-valuenow", String(Math.round(w))); relayout(); };
-  const save = () => { try { localStorage.setItem(orchRailWidthKey, w.toFixed(1)); } catch {} };
-  let saved = null;
-  try { saved = +localStorage.getItem(orchRailWidthKey) || null; } catch {}
-  setW(saved || ORCH_RAIL_DEFAULT);
-  handle.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    handle.setPointerCapture(e.pointerId);
-    box.classList.add("dragging");
-    const rect = box.getBoundingClientRect();
-    const move = (ev) => setW(((ev.clientX - rect.left) / rect.width) * 100);
-    const up = () => {
-      box.classList.remove("dragging");
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", up);
-      handle.removeEventListener("pointercancel", up);
-      // Keep what is shown: the CSS minimums may stop short of the pointer.
-      setW((left.getBoundingClientRect().width / box.getBoundingClientRect().width) * 100);
-      save();
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", up);
-    handle.addEventListener("pointercancel", up);
-  });
-  handle.addEventListener("dblclick", () => { try { localStorage.removeItem(orchRailWidthKey); } catch {} setW(ORCH_RAIL_DEFAULT); });
-  handle.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    setW(w + (e.key === "ArrowLeft" ? -2 : 2));
-    save();
-  });
-  return handle;
-}
-
 // orchRoute: #/o (the rail; on a wide screen also the last orchestrator's
 // chat) and #/o/<dev>/<session> (that session's chat, any session).
 function orchRoute(parts) {
@@ -6215,9 +6141,9 @@ function orchRoute(parts) {
       view.replaceChildren();
       const left = h("div", { class: "split-list orch-rail-pane" });
       const right = h("div", { class: "split-main" });
-      const box = h("div", { class: "split orch-split" }, left);
-      box.append(orchRailHandle(box, left), right);
+      const box = h("div", { class: "split orch-split" }, left, right);
       view.append(box);
+      left.after(paneHandle("rail", box));
       orchSplit = { left, right, cleanup: [], paint: null };
       orchSplit.paint = orchRailView(left, orchSplit.cleanup);
     }
@@ -8404,7 +8330,7 @@ function setTaskPane(on) {
   const body = h("div", { class: "task-body" });
   const title = h("span", { class: "grow" }, T("タスク"));
   const chips = h("div", { class: "tabs hosts task-hosts", hidden: true });
-  const el = h("aside", { id: "taskpane", "aria-label": T("タスク") }, taskHandle(),
+  const el = h("aside", { id: "taskpane", "aria-label": T("タスク") }, paneHandle("tasks"),
     h("div", { class: "task-bar" }, title,
       h("button", { class: "btn small icon", title: T("更新"), "aria-label": T("更新"), onclick: () => taskPane?.list.refresh() }, icon("restart")),
       h("button", { class: "btn small icon", title: T("閉じる"), "aria-label": T("閉じる"), onclick: () => setTaskPane(false) }, icon("x"))),
@@ -8432,87 +8358,13 @@ function setTaskPane(on) {
       ...lists.map((l) => chip(l.dev.id, (l.dev.letter ? l.dev.letter + " " : "") + (l.dev.name || l.dev.id), open(l))));
   };
   taskPane.list = taskList(body, { only: "", pick: () => taskHost, onLists: paintChips, bucket: stop, onCount: (n) => { title.textContent = T("タスク {0}", n); } });
-  paintTaskScope();
   requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
-}
-
-// The task pane's width: dragged on its left edge, kept per browser in
-// localStorage like the list width (ccdash.listWidth) — it suits this
-// screen, not the person's phone or another monitor, so it isn't a hub
-// pref. Stored in percent of the window (10–50; pane_ratio keeps each
-// column ≥ 10%); the CSS adds the pixel minimums. Without a stored width
-// it is the tasks share of the device's pane_ratio — the route's device,
-// or the local portal's one — else the CSS default (the TUI's 28%).
-const tasksWidthKey = "ccdash.tasksWidth";
-let tasksDefault = null; // pane_ratio's tasks %, when known
-function setTasksPick(pct) {
-  if (pct == null) document.documentElement.style.removeProperty("--tasks-pick");
-  else document.documentElement.style.setProperty("--tasks-pick", Math.min(50, Math.max(10, pct)).toFixed(1) + "vw");
-}
-function loadTasksPick() {
-  let v = null;
-  try { v = +localStorage.getItem(tasksWidthKey) || null; } catch {}
-  setTasksPick(v ?? tasksDefault);
-}
-function followTasksRatio() {
-  const id = taskScope() || (me?.local ? "local" : "");
-  if (!id) return;
-  paneRatio(id).then((r) => {
-    if (!r || r.tasks === tasksDefault) return;
-    tasksDefault = r.tasks;
-    loadTasksPick();
-    window.dispatchEvent(new Event("resize"));
-  });
-}
-function taskHandle() {
-  const handle = h("div", { class: "split-handle task-handle", title: T("ドラッグで幅を変更（ダブルクリックで初期値、← → キーでも調整）"), tabindex: "0", role: "separator", "aria-orientation": "vertical" });
-  const cur = () => (parseFloat(getComputedStyle(handle.parentElement).width) / innerWidth) * 100;
-  const save = () => { try { localStorage.setItem(tasksWidthKey, cur().toFixed(1)); } catch {} };
-  let frame = 0;
-  const relayout = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; window.dispatchEvent(new Event("resize")); }); };
-  handle.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    handle.setPointerCapture(e.pointerId);
-    document.body.classList.add("tasks-resizing");
-    const move = (ev) => { setTasksPick(((innerWidth - ev.clientX) / innerWidth) * 100); relayout(); };
-    const up = () => {
-      document.body.classList.remove("tasks-resizing");
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", up);
-      handle.removeEventListener("pointercancel", up);
-      save();
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", up);
-    handle.addEventListener("pointercancel", up);
-  });
-  handle.addEventListener("dblclick", () => {
-    try { localStorage.removeItem(tasksWidthKey); } catch {}
-    setTasksPick(tasksDefault);
-    relayout();
-  });
-  handle.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    setTasksPick(cur() + (e.key === "ArrowLeft" ? 1 : -1));
-    save();
-    relayout();
-  });
-  return handle;
-}
-
-// paintTaskScope follows the route for the pane's width only: the list is
-// every host's on every page.
-function paintTaskScope() {
-  if (!taskPane) return;
-  followTasksRatio();
 }
 
 function installTaskPane() {
   const btn = $("#taskstoggle");
   if (!btn) return;
   btn.prepend(icon("tasks"));
-  loadTasksPick();
   btn.addEventListener("click", () => {
     if (!wideQuery.matches) { location.hash = "#/tasks"; return; }
     setTaskPane(!taskPane);

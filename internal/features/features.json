@@ -64,6 +64,7 @@
      "TestFlowThroughHub"
     ],
     "web": [
+     "each pane keeps its own width: changing one moves no other",
      "the session list shows a session under its project band"
     ],
     "mcp": [
