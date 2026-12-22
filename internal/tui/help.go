@@ -40,6 +40,7 @@ var helpSections = []helpSection{
 		{"S", "run a skill in a new session"},
 		{"ctrl+r", "restart the hosted claude"},
 		{"o", "open the transcript"},
+		{"i", "files this session made or changed (enter reads one)"},
 		{"e", "run a \"! command\" from the latest reply"},
 		{"V", "grid: several sessions side by side (hjkl / tab move, enter open)"},
 		{"space", "choose the session for the grid (none = the busy ones)"},

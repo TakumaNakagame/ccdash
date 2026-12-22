@@ -17,6 +17,7 @@ import (
 
 	"github.com/TakumaNakagame/ccdash/internal/auth"
 	"github.com/TakumaNakagame/ccdash/internal/model"
+	"github.com/TakumaNakagame/ccdash/internal/sessfiles"
 	"github.com/TakumaNakagame/ccdash/internal/tasks"
 	"github.com/TakumaNakagame/ccdash/internal/transcript"
 )
@@ -175,6 +176,22 @@ func (r *Remote) OpenFile(ctx context.Context, sessionID string, req FileViewReq
 	var out FileViewResult
 	err := r.doJSON(ctx, mutationTimeout, http.MethodPost, sessionPath(sessionID, "view"), nil, req, &out)
 	return out, err
+}
+
+func (r *Remote) SessionFiles(ctx context.Context, sessionID string) ([]sessfiles.File, error) {
+	var out struct {
+		Files []sessfiles.File `json:"files"`
+	}
+	err := r.doJSON(ctx, 15*time.Second, http.MethodGet, sessionPath(sessionID, "files"), nil, nil, &out)
+	return out.Files, err
+}
+
+func (r *Remote) SessionFile(ctx context.Context, sessionID, path string) (string, error) {
+	var out struct {
+		Text string `json:"text"`
+	}
+	err := r.doJSON(ctx, 15*time.Second, http.MethodGet, sessionPath(sessionID, "files"), url.Values{"path": {path}}, nil, &out)
+	return out.Text, err
 }
 
 func (r *Remote) SetLater(ctx context.Context, sessionID string, v bool) error {

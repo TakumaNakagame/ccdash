@@ -19,6 +19,7 @@ import (
 
 	"github.com/TakumaNakagame/ccdash/internal/codex"
 	"github.com/TakumaNakagame/ccdash/internal/model"
+	"github.com/TakumaNakagame/ccdash/internal/sessfiles"
 	"github.com/TakumaNakagame/ccdash/internal/tasks"
 	"github.com/TakumaNakagame/ccdash/internal/transcript"
 	"github.com/TakumaNakagame/ccdash/internal/views"
@@ -194,6 +195,12 @@ type Store interface {
 	// (internal/fileview) and returns the record kept plus the file's kind
 	// and size.
 	OpenFile(ctx context.Context, sessionID string, req FileViewRequest) (FileViewResult, error)
+	// SessionFiles lists the files the session made or changed, newest
+	// first, and SessionFile reads one of them (or any file the pane may
+	// show) as text — the rules of the portal's file pane
+	// (internal/sessfiles, internal/fileview).
+	SessionFiles(ctx context.Context, sessionID string) ([]sessfiles.File, error)
+	SessionFile(ctx context.Context, sessionID, path string) (string, error)
 	// SetLater marks / clears "watch later".
 	SetLater(ctx context.Context, sessionID string, v bool) error
 	// SetGrid puts a session on the grid shared with the portal.

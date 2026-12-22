@@ -1055,19 +1055,21 @@
   {
    "id": "device-files",
    "title": "Upload, files Claude sent, file pane, diff review, subagents, skills, directories",
-   "routes": [],
+   "routes": [
+    "GET /api/sessions/{id}/files"
+   ],
    "platforms": {
     "web": "yes",
-    "android": "partial",
-    "tui": "no",
+    "android": "yes",
+    "tui": "partial",
     "mcp": "partial"
    },
    "marks": {
-    "web": "/hub/fs/list"
+    "web": "/hub/fs/list",
+    "tui": "SessionFiles"
    },
    "notes": {
-    "android": "gap: no file pane (/hub/fs); the rest is there",
-    "tui": "gap: none of these",
+    "tui": "the session's own files as text (i); no upload, folders or links in replies",
     "mcp": "open_file only"
    },
    "e2e": {
@@ -1081,7 +1083,11 @@
     "mcp": [
      "TestFlowGetSessionAndOpenFile"
     ],
+    "tui": [
+     "TestTUIFiles"
+    ],
     "android": [
+     "sessionFilesFromMenu",
      "diffReviewFromChat",
      "newSessionListsDirectories",
      "previewOfWrittenReport"

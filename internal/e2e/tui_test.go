@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -144,6 +145,32 @@ func TestTUIListAndTranscript(t *testing.T) {
 	tui.see("tui listed session", "tui-proj")
 	tui.selectRow("tui listed session")
 	tui.see("reply shown in the tui")
+}
+
+// The i window lists what the session made (here with a here-document)
+// and reads one.
+func TestTUIFiles(t *testing.T) {
+	t.Parallel()
+	s := newStack(t)
+	_, id := s.idleSession("tui files\n@tool Bash {\"command\":\"mkdir made && cd made && cat > 決裁資料.md\"}\n@say wrote it", nil)
+	dir := filepath.Join(s.work(), "made")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "決裁資料.md"), []byte("# heading\nbody of the file\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, b := s.do(http.MethodGet, "/api/sessions/"+id+"/files", nil)
+	if code != 200 || !strings.Contains(string(b), `"made/決裁資料.md"`) {
+		t.Fatalf("files: %d %s", code, b)
+	}
+	tui := s.openTUI()
+	tui.selectRow("tui files")
+	tui.press("i")
+	tui.see("> 決裁資料.md", "made")
+	tui.press("\r")
+	tui.see("body of the file")
+	tui.press("i")
 }
 
 // TUI-2: a held approval is allowed with `a` on the selected row, and

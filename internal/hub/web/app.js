@@ -3984,7 +3984,7 @@ function filePane(devId, sid, { path = "", dir = false, line = 0, heading = "", 
   const dirsBtn = h("button", { type: "button", class: "btn small", onclick: () => pickList("dirs", "") }, T("フォルダ"));
   const dirHead = h("div", { class: "fv-dir muted small mono", hidden: true });
   treeEl.append(h("div", { class: "seg fv-lists", role: "group", "aria-label": T("一覧の切り替え") }, ownBtn, dirsBtn), dirHead, ownUl, rootUl);
-  let list = "", rootDir = null;
+  let list = "", rootDir = null, ownTick = 0;
   async function loadOwn() {
     if (!ownUl.children.length) ownUl.replaceChildren(h("li", { class: "muted small fv-msg" }, T("読み込み中…")));
     let j;
@@ -4147,6 +4147,8 @@ function filePane(devId, sid, { path = "", dir = false, line = 0, heading = "", 
   // a change redraws it where the reader was.
   async function refresh() {
     if (!closed && !box.isConnected) { api.close(); return; } // another preview took #side
+    // The session's own list follows its work too, at a slower pace.
+    if (!closed && !document.hidden && !treeEl.hidden && list === "own" && ++ownTick % 4 === 0) loadOwn();
     if (closed || !cur || !lastMod || document.hidden || !kind) return;
     const p = cur;
     let r;

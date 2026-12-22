@@ -27,6 +27,7 @@ import (
 //	GET  /hub/fs/read?session=&path=    tunnel only (portal)
 //	POST /hub/fs/resolve                tunnel only (portal)
 //	GET  /hub/fs/session?session=       tunnel only (portal)
+//	GET  /api/sessions/{id}/files       loopback only (the TUI in remote mode)
 //	POST /api/sessions/{id}/view        loopback only (ccdash mcp open_file)
 
 // fileGate says whether a tunnel request may use the file pane, and how
@@ -52,11 +53,7 @@ func (s *Server) fileIndex(r *http.Request, sid string) (model.Session, *sessfil
 	if err != nil || !ok || sid == "" {
 		return model.Session{}, nil, http.StatusNotFound, errors.New("no such session")
 	}
-	transcript := sess.TranscriptPath
-	if sess.Agent == model.AgentCodex {
-		transcript = "" // Codex's records have another shape
-	}
-	x, err := sessfiles.Open(r.Context(), sess.Cwd, transcript)
+	x, err := sessfiles.ForSession(r.Context(), sess)
 	if err != nil {
 		return sess, nil, http.StatusNotFound, err
 	}
@@ -114,6 +111,33 @@ func (s *Server) handleHubFSResolve(w http.ResponseWriter, r *http.Request, cfg 
 	writeOK(w, map[string]any{"refs": out})
 }
 
+// handleAPISessionFiles is the file pane for a terminal: the TUI in remote
+// mode (loopback token; never on the hub allowlist, which has /hub/fs/*).
+// GET /api/sessions/{id}/files → {"files"}; with ?path= → {"text"}.
+func (s *Server) handleAPISessionFiles(w http.ResponseWriter, r *http.Request) {
+	if cfg, err := settings.Load(r.Context(), s.db); err == nil && cfg.FileView == "off" {
+		writeErr(w, http.StatusForbidden, fileview.ErrOff)
+		return
+	}
+	_, x, code, err := s.fileIndex(r, r.PathValue("id"))
+	if err != nil {
+		writeErr(w, code, err)
+		return
+	}
+	noStore(w)
+	p := r.URL.Query().Get("path")
+	if p == "" {
+		writeOK(w, map[string]any{"files": x.Files()})
+		return
+	}
+	text, err := x.Text(p)
+	if err != nil {
+		writeErr(w, fileStatus(err), err)
+		return
+	}
+	writeOK(w, map[string]any{"text": text})
+}
+
 // handleHubFSSession lists the files the session made or changed.
 // GET /hub/fs/session?session= → {"cwd","files":[sessfiles.File…]}.
 func (s *Server) handleHubFSSession(w http.ResponseWriter, r *http.Request, cfg settings.Settings, local bool) {
@@ -136,7 +160,7 @@ func fileStatus(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, fileview.ErrTooBig):
 		return http.StatusRequestEntityTooLarge
-	case errors.Is(err, fileview.ErrNotFile), errors.Is(err, fileview.ErrTarget), errors.Is(err, fileview.ErrNoParent):
+	case errors.Is(err, fileview.ErrNotFile), errors.Is(err, sessfiles.ErrNotText), errors.Is(err, fileview.ErrTarget), errors.Is(err, fileview.ErrNoParent):
 		return http.StatusBadRequest
 	}
 	return http.StatusForbidden
