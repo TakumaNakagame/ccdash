@@ -6003,6 +6003,48 @@ function closeOrchSplit() {
   orchSplit = null;
 }
 
+// orchRailHandle: the bar between the 統括 rail and the chat. Drag it (or
+// ← → when focused) to set the rail's width; it is kept per browser, and a
+// double-click goes back to the default.
+const orchRailWidthKey = "ccdash.orchRailWidth", ORCH_RAIL_DEFAULT = 26;
+function orchRailHandle(box, left) {
+  const handle = h("div", { class: "split-handle", title: T("ドラッグで幅を変更（ダブルクリックで初期値、← → キーでも調整）"), tabindex: "0", role: "separator", "aria-orientation": "vertical" });
+  let w = ORCH_RAIL_DEFAULT, frame = 0;
+  const relayout = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; window.dispatchEvent(new Event("resize")); }); };
+  const setW = (v) => { w = Math.min(70, Math.max(12, v)); box.style.setProperty("--rail-w", w + "%"); handle.setAttribute("aria-valuenow", String(Math.round(w))); relayout(); };
+  const save = () => { try { localStorage.setItem(orchRailWidthKey, w.toFixed(1)); } catch {} };
+  let saved = null;
+  try { saved = +localStorage.getItem(orchRailWidthKey) || null; } catch {}
+  setW(saved || ORCH_RAIL_DEFAULT);
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    box.classList.add("dragging");
+    const rect = box.getBoundingClientRect();
+    const move = (ev) => setW(((ev.clientX - rect.left) / rect.width) * 100);
+    const up = () => {
+      box.classList.remove("dragging");
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      // Keep what is shown: the CSS minimums may stop short of the pointer.
+      setW((left.getBoundingClientRect().width / box.getBoundingClientRect().width) * 100);
+      save();
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  });
+  handle.addEventListener("dblclick", () => { try { localStorage.removeItem(orchRailWidthKey); } catch {} setW(ORCH_RAIL_DEFAULT); });
+  handle.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setW(w + (e.key === "ArrowLeft" ? -2 : 2));
+    save();
+  });
+  return handle;
+}
+
 // orchRoute: #/o (the rail; on a wide screen also the last orchestrator's
 // chat) and #/o/<dev>/<session> (that session's chat, any session).
 function orchRoute(parts) {
@@ -6013,7 +6055,9 @@ function orchRoute(parts) {
       view.replaceChildren();
       const left = h("div", { class: "split-list orch-rail-pane" });
       const right = h("div", { class: "split-main" });
-      view.append(h("div", { class: "split orch-split" }, left, right));
+      const box = h("div", { class: "split orch-split" }, left);
+      box.append(orchRailHandle(box, left), right);
+      view.append(box);
       orchSplit = { left, right, cleanup: [], paint: null };
       orchSplit.paint = orchRailView(left, orchSplit.cleanup);
     }
@@ -7694,7 +7738,7 @@ try { look = JSON.parse(localStorage.getItem("ccdash.look") || "{}"); } catch {}
 function setLook(p, save = true) {
   const relang = (p.lang || "") !== (look.lang || "");
   look = { theme: p.theme || "", accent: p.accent || "", new_first: p.new_first || "", list_order: p.list_order || "", lang: p.lang || "",
-    rail_group: p.rail_group || "", rail_order: p.rail_order || "" };
+    rail_group: p.rail_group || "", rail_order: p.rail_order || "", font_pane: p.font_pane || "", font_main: p.font_main || "" };
   let stored = false;
   try { localStorage.setItem("ccdash.look", JSON.stringify(look)); stored = true; } catch {}
   window.applyLook?.(look);
@@ -7760,10 +7804,21 @@ function lookDialog() {
     });
     const langSeg = h("div", { class: "seg wide" }, ...[["", T("自動")], ["ja", "日本語"], ["en", "English"]].map(([v, label]) =>
       h("button", { type: "button", class: "btn" + ((look.lang || "") === v ? " on" : ""), onclick: () => setLook({ ...look, lang: v }) }, label)));
+    // Text size, three steps, for the left pane and the rest apart.
+    const fontSeg = (key) => {
+      const seg = h("div", { class: "seg wide" });
+      const paint = () => seg.replaceChildren(...[["", T("標準")], ["l", T("大きめ")], ["xl", T("もっと大きく")]].map(([v, label]) =>
+        h("button", { type: "button", class: "btn" + ((look[key] || "") === v ? " on" : ""), onclick: () => { setLook({ ...look, [key]: v }); paint(); } }, label)));
+      paint();
+      return seg;
+    };
     body.append(h("h1", {}, T("表示")),
       h("label", {}, T("言語")), langSeg, h("p", { class: "muted small" }, T("言語を変えると画面を読み込み直します。")),
       h("label", {}, T("テーマ")), seg,
       h("label", {}, T("アクセントカラー")), sw,
+      h("label", {}, T("文字の大きさ（左のペイン）")), fontSeg("font_pane"),
+      h("label", {}, T("文字の大きさ（メイン）")), fontSeg("font_main"),
+      h("p", { class: "muted small" }, T("左のペインはセッション一覧と統括の欄です。ターミナルの文字は変わりません。")),
       h("label", { class: "check" }, beam, T("作業中のセッションの枠をアニメーションする")),
       hostBox,
       h("p", { class: "muted small" }, T("この設定はアカウントごとに保存され、ブラウザとアプリで共通です（アニメーションのみこの端末だけ）。")),

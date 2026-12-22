@@ -1289,7 +1289,9 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #login
 #orchlink:hover { border-color: var(--muted); }
 #orchlink.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 @media (max-width: 1023px) { header#top #orchlink { display: none; } }
-.split.orch-split { grid-template-columns: clamp(260px, 26%, 360px) minmax(0, 1fr); }
+/* The rail takes --rail-w (dragged, else 26%): at least 200px, and the chat
+   keeps at least 360px. */
+.split.orch-split { grid-template-columns: clamp(200px, var(--rail-w, 26%), max(200px, calc(100% - 372px))) 12px minmax(0, 1fr); }
 .orch-rail-pane { border-right: 1px solid var(--line); background: var(--panel); padding: 10px 8px 24px; }
 .orch-rail-page { padding: 12px 8px 24px; }
 .orch-rail-head { display: flex; align-items: center; gap: 6px; padding: 0 6px 8px; }
@@ -1361,3 +1363,13 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #login
 .rail-row.unseen:not(.on) { box-shadow: inset 3px 0 0 var(--accent); }
 .rail-row.unseen .t { font-weight: 600; }
 .rail-row .chip.new, .rail-entry .chip.new { font-size: var(--fs-xs); padding: 0 6px; flex: none; }
+
+/* Text size (表示 settings): zoom the left pane's contents and the main
+   area's pages, so fixed px sizes and icons grow with the text. The
+   terminal is left out — zoom would put xterm's cells off the pointer. */
+:root[data-fs-pane="l"] .split-list > * { zoom: 1.1; }
+:root[data-fs-pane="xl"] .split-list > * { zoom: 1.2; }
+:root[data-fs-main="l"] .split-main > :not(.term-wrap),
+:root[data-fs-main="l"] #view > :not(.split):not(.term-wrap) { zoom: 1.1; }
+:root[data-fs-main="xl"] .split-main > :not(.term-wrap),
+:root[data-fs-main="xl"] #view > :not(.split):not(.term-wrap) { zoom: 1.2; }

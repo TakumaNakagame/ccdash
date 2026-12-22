@@ -244,7 +244,13 @@ func TestPrefs(t *testing.T) {
 	if w := serve(h, "GET", "/api/prefs", "", nil); !strings.Contains(w.Body.String(), `"new_first":"off"`) || !strings.Contains(w.Body.String(), `"list_order":"recent"`) || !strings.Contains(w.Body.String(), `"theme":"light"`) {
 		t.Fatalf("merged = %s", w.Body)
 	}
-	for _, bad := range []string{`{"theme":"blue"}`, `{"accent":"red"}`, `{"accent":"#12345"}`, `{"new_first":"yes"}`, `{"list_order":"project"}`} {
+	if w := serve(h, "PUT", "/api/prefs", `{"font_pane":"l","font_main":"xl"}`, nil); w.Code != http.StatusOK {
+		t.Fatalf("put font = %d %s", w.Code, w.Body)
+	}
+	if w := serve(h, "GET", "/api/prefs", "", nil); !strings.Contains(w.Body.String(), `"font_pane":"l"`) || !strings.Contains(w.Body.String(), `"font_main":"xl"`) || !strings.Contains(w.Body.String(), `"theme":"light"`) {
+		t.Fatalf("font = %s", w.Body)
+	}
+	for _, bad := range []string{`{"theme":"blue"}`, `{"accent":"red"}`, `{"accent":"#12345"}`, `{"new_first":"yes"}`, `{"list_order":"project"}`, `{"font_pane":"big"}`, `{"font_main":"s"}`} {
 		if w := serve(h, "PUT", "/api/prefs", bad, nil); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d", bad, w.Code)
 		}
