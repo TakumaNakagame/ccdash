@@ -19,7 +19,7 @@ const ROLE_ORCH = "orchestrator", ROLE_PROJECT_ORCH = "project_orchestrator";
 const isProjectOrch = (s) => s.role === ROLE_PROJECT_ORCH;
 const childGroup = () => "finished";
 const api = new Function("T", "ROLE_ORCH", "isProjectOrch", "childGroup",
-  src + "; return { railGroups, railSearch, orchLinkTarget };")(T, ROLE_ORCH, isProjectOrch, childGroup);
+  src + "; return { railGroups, railSearch, orchLinkTarget, sessionLinkHash };")(T, ROLE_ORCH, isProjectOrch, childGroup);
 let bad = 0;
 const check = (why, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(why + "\n  got  " + JSON.stringify(got) + "\n  want " + JSON.stringify(want)); } };
 const now = new Date(2026, 11, 21, 18, 0, 0).getTime();
@@ -57,6 +57,11 @@ check("other site", api.orchLinkTarget("https://example.com/#/d/A/s/x2", base), 
 check("diff", api.orchLinkTarget("#/d/local/s/x1/diff", base), "");
 check("terminal", api.orchLinkTarget("#/d/local/s/x1/term", base), "");
 check("host page", api.orchLinkTarget("#/d/local", base), "");
+// <hub>/s/<id> links (ccdash mcp's url) once the device is located.
+check("/s/ link on 統括", api.sessionLinkHash("local", "x1", "#/o/local/abc"), "#/o/local/x1");
+check("/s/ link on 統括 home", api.sessionLinkHash("local", "x1", "#/o"), "#/o/local/x1");
+check("/s/ link elsewhere", api.sessionLinkHash("local", "x1", "#/"), "#/d/local/s/x1");
+check("/s/ link, no hash", api.sessionLinkHash("local", "x1", ""), "#/d/local/s/x1");
 process.exit(bad ? 1 : 0);
 `
 

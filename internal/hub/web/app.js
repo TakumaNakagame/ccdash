@@ -3625,9 +3625,10 @@ async function followPortalLink(e) {
   e.preventDefault();
   if (!sm) { location.hash = u.hash; return; }
   const sid = decodeURIComponent(sm[1]);
+  const from = location.hash;
   try {
     const r = await api(`/api/locate/${encodeURIComponent(sid)}`);
-    location.hash = `#/d/${r.device_id}/s/${encodeURIComponent(sid)}`;
+    location.hash = sessionLinkHash(r.device_id, sid, from);
   } catch {
     toast(T("このセッションを持つ端末が見つかりません（オフラインかもしれません）"), 4000);
   }
@@ -5965,6 +5966,13 @@ function orchLinkTarget(href, base) {
   }
   const m = /^#\/d\/([^/]+)\/s\/([^/?#]+)\/?$/.exec(hash);
   return m ? `#/o/${m[1]}/${m[2]}` : "";
+}
+
+// sessionLinkHash: where a <hub>/s/<id> link (what ccdash mcp hands out)
+// lands once its device is known — the 統括 page keeps it there.
+function sessionLinkHash(dev, sid, from) {
+  const d = encodeURIComponent(dev), s = encodeURIComponent(sid);
+  return String(from || "").startsWith("#/o") ? `#/o/${d}/${s}` : `#/d/${d}/s/${s}`;
 }
 
 // railCounts: 判断待ち / 作業中 / 報告あり / 終わり over rows.
