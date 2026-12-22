@@ -632,6 +632,11 @@ type prefs struct {
 	// rail_order "" = last activity, "created" = first seen.
 	RailGroup string `json:"rail_group"`
 	RailOrder string `json:"rail_order"`
+	// Text size: font_pane for the left pane (the session list, the 統括
+	// rail), font_main for the rest — "" = normal, "l" = larger, "xl" =
+	// largest.
+	FontPane string `json:"font_pane"`
+	FontMain string `json:"font_main"`
 }
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -663,7 +668,7 @@ func (h *Hub) handlePrefsPut(w http.ResponseWriter, r *http.Request) {
 	var p prefs
 	_ = json.Unmarshal([]byte(cur), &p)
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&p); err != nil {
-		http.Error(w, "want {theme, accent, new_first, list_order, lang, rail_group, rail_order}", http.StatusBadRequest)
+		http.Error(w, "want {theme, accent, new_first, list_order, lang, rail_group, rail_order, font_pane, font_main}", http.StatusBadRequest)
 		return
 	}
 	if p.Theme != "" && p.Theme != "light" && p.Theme != "dark" {
@@ -693,6 +698,12 @@ func (h *Hub) handlePrefsPut(w http.ResponseWriter, r *http.Request) {
 	if p.RailOrder != "" && p.RailOrder != "created" {
 		http.Error(w, `rail_order must be "" or "created"`, http.StatusBadRequest)
 		return
+	}
+	for _, f := range []string{p.FontPane, p.FontMain} {
+		if f != "" && f != "l" && f != "xl" {
+			http.Error(w, `font_pane and font_main must be "", "l" or "xl"`, http.StatusBadRequest)
+			return
+		}
 	}
 	p.Accent = strings.ToLower(p.Accent)
 	b, _ := json.Marshal(p)

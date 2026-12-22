@@ -15,6 +15,9 @@
     const root = document.documentElement;
     p = p || {};
     if (p.theme === "light" || p.theme === "dark") root.dataset.theme = p.theme; else delete root.dataset.theme;
+    for (const [k, attr] of [["font_pane", "fsPane"], ["font_main", "fsMain"]]) {
+      if (p[k] === "l" || p[k] === "xl") root.dataset[attr] = p[k]; else delete root.dataset[attr];
+    }
     if (/^#[0-9a-f]{6}$/i.test(p.accent || "")) {
       const a = p.accent.toLowerCase(), d = mix(a, "#ffffff", 0.22);
       root.style.setProperty("--accent-l", a);
