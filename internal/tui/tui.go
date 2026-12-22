@@ -125,6 +125,7 @@ type model struct {
 	orchFolded   map[string]bool
 	subtreeRoot  string
 	childrenOpen bool
+	filesWin     filesWin // the i window (files.go)
 	// The Views and the one picked here (views.go).
 	viewDefs       []views.View
 	viewSel        string
@@ -873,6 +874,12 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.usageToday = &t
 	case gridTailMsg:
 		m.applyGridTail(msg)
+	case filesListMsg:
+		m.gotFilesList(msg)
+		return m, nil
+	case filesTextMsg:
+		m.gotFilesText(msg)
+		return m, nil
 	case bangSentMsg:
 		if msg.err != nil {
 			m.flash = "! command failed: " + msg.err.Error()
@@ -1316,6 +1323,9 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.childrenOpen {
 		return m.handleKeyChildren(msg)
 	}
+	if m.filesWin.open {
+		return m.handleKeyFiles(msg)
+	}
 	if m.viewWin.open {
 		return m.handleKeyViews(msg)
 	}
@@ -1473,6 +1483,8 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.attachFullscreen()
 	case "o":
 		return m, m.openTranscript()
+	case "i":
+		return m, m.openFiles()
 	case "e":
 		return m, m.openBang()
 	case "V":
@@ -3198,6 +3210,9 @@ func (m *model) View() tea.View {
 		} else {
 			m.closeChildren() // its session left the list
 		}
+	}
+	if m.filesWin.open {
+		confirmBox(m.filesBox(), nil)
 	}
 	if m.viewWin.open {
 		confirmBox(m.viewsBox(), nil)

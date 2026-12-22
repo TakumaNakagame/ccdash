@@ -2,6 +2,7 @@ package sessfiles
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/TakumaNakagame/ccdash/internal/fileview"
+	"github.com/TakumaNakagame/ccdash/internal/model"
 )
 
 // Index answers for one session at one moment.
@@ -41,6 +43,34 @@ func Open(ctx context.Context, cwd, transcript string) (*Index, error) {
 	}
 	return x, nil
 }
+
+// ForSession opens the index of a session's row.
+func ForSession(ctx context.Context, s model.Session) (*Index, error) {
+	transcript := s.TranscriptPath
+	if s.Agent == model.AgentCodex {
+		transcript = "" // Codex's records have another shape
+	}
+	return Open(ctx, s.Cwd, transcript)
+}
+
+// Text reads a file that is shown as text (secrets masked).
+func (x *Index) Text(p string) (string, error) {
+	at, err := x.Place(p)
+	if err != nil {
+		return "", err
+	}
+	f, err := at.Root.Read(at.Rel, at.One)
+	if err != nil {
+		return "", err
+	}
+	if f.Kind == fileview.KindImage || f.Kind == fileview.KindBinary {
+		return "", ErrNotText
+	}
+	return string(f.Data), nil
+}
+
+// ErrNotText: an image or a binary, for a client that shows text only.
+var ErrNotText = errors.New("not a text file: open it in the portal")
 
 // Place is where a path may be shown from.
 type Place struct {
