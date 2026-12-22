@@ -604,7 +604,7 @@ claude mcp add --scope user ccdash -- ccdash mcp -r     # `ccdash remote set` �
 | `list_sessions` | 新しい順のセッション。絞り込み: `project` / `query` / `running_only` / `attention_only` / `grid_only` (グリッドに載っているものをタイル順で) / `include_archived` / `limit` |
 | `get_session` | 1 セッション (`#N` か ID) の詳細、承認待ち、最近のプロンプト・返答・ツール呼び出し。`brief` は ccdash が起動したときの依頼文 (先頭 2,000 字。切ったときは `brief_truncated`) |
 | `my_sessions` | 呼んだセッションの子 (`start_session` で始めたものと `adopt_session` で引き取ったもの) を、届く全端末から集めて `needs_operator` (判断待ち) / `working` (作業中) / `reported` (報告あり) / `finished` (終わり) の順に返す。行には ref・タイトル・プロジェクト・端末・状態・申告と一言・`last_reply` (最後の返事の頭 300 字)・`url`・`peer`・`reach` (伝言の送り方。`SendMessage:<peer>` か `tell_session`)・`age`。`reported` は、ターンが終わっていて、たくま (持ち主) がまだ見ていないもの、**または**呼んだセッションが前に `my_sessions` を呼んだあとに終わったもの (開いていた ccdash の画面が先に既読にしても、報告を見落とさない)。`since_last: true` で前に呼んでから変わった行だけ。`--read-only` でも使える |
-| `set_project` | セッションをプロジェクトに入れる (新しい名前なら作成)、`""` で外す |
+| `set_project` | セッションを今あるプロジェクトに入れる、`""` で外す。どのホストにも無い名前は、今ある一覧を返して断る。合うものが無いときだけ `new_project: true` で作る (`start_session`・`add_task`・`update_task` も同じ)。大文字小文字・全角半角・空白・記号だけの違いは、今ある名前に直す |
 | `rename_project` | プロジェクト名の変更。既存のプロジェクト名にすると統合 |
 | `order_projects` | プロジェクトの並び順を指定 (指定したものが先頭) |
 | `list_views` / `set_view` / `remove_view` | View (プロジェクトをまとめた絞り込み) の一覧・作成と編集・削除。`overview` / `list_sessions` / `list_projects` / `list_tasks` は `view` で絞れる |

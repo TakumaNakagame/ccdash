@@ -247,7 +247,8 @@ var writeTools = []map[string]any{
 			"pending: true (with started = the PTY key) when it isn't up yet, plus waiting_on when it stopped at a dialog the operator must answer.",
 		"inputSchema": required(map[string]any{
 			"cwd":             map[string]any{"type": "string", "description": "absolute path of an existing directory on the collector's machine. Optional when project has a working directory there; an explicit cwd wins over it"},
-			"project":         map[string]any{"type": "string", "description": "put the new session into this project (created on first use); its working directory and note apply"},
+			"project":         map[string]any{"type": "string", "description": "put the new session into this project: an existing one (list_projects) whenever one covers the work; its working directory and note apply"},
+			"new_project":     newProjectArg,
 			"prompt":          map[string]any{"type": "string", "description": "first message to send claude; empty = just open it (nothing is appended)"},
 			"plain":           map[string]any{"type": "boolean", "description": "send the prompt exactly as given: don't append the operator's common / project notes (default false)"},
 			"permission_mode": map[string]any{"type": "string", "enum": []string{"manual", "acceptEdits", "auto", "plan"}, "description": "claude --permission-mode; default = claude's own"},
@@ -306,10 +307,11 @@ var writeTools = []map[string]any{
 	},
 	{
 		"name":        "set_project",
-		"description": "Put sessions into a project (a new name creates the project with its own color), or take them out with an empty project.",
+		"description": "Put sessions into an existing project (list_projects), or take them out with an empty project. A name no host has is refused unless new_project is true.",
 		"inputSchema": required(map[string]any{
-			"sessions": sessionList,
-			"project":  map[string]any{"type": "string", "description": `project name; "" removes the sessions from their project`},
+			"sessions":    sessionList,
+			"project":     map[string]any{"type": "string", "description": `project name; "" removes the sessions from their project`},
+			"new_project": newProjectArg,
 		}, "sessions", "project"),
 		"annotations": writeHint,
 	},
@@ -556,6 +558,7 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 	}
 	var args struct {
 		Project         string   `json:"project"`
+		NewProject      bool     `json:"new_project"`
 		Query           string   `json:"query"`
 		RunningOnly     bool     `json:"running_only"`
 		AttentionOnly   bool     `json:"attention_only"`
@@ -626,6 +629,11 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 			if t["name"] == name {
 				return "", fmt.Errorf("%s is not available: ccdash mcp runs with --read-only", name)
 			}
+		}
+	}
+	if name == "start_session" || name == "set_project" {
+		if args.Project, err = s.pickProject(ctx, args.Project, args.NewProject); err != nil {
+			return "", err
 		}
 	}
 	switch name {

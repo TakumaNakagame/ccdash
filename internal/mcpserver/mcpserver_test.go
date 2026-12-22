@@ -119,7 +119,7 @@ func TestOrganize(t *testing.T) {
 	if _, err := call("set_project", `{"sessions":["#1","2"],"project":"web"}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call("set_project", `{"sessions":["c"],"project":"api"}`); err != nil {
+	if _, err := call("set_project", `{"sessions":["c"],"project":"api","new_project":true}`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := call("set_project", `{"sessions":["#1","#99"],"project":"x"}`); err == nil {
