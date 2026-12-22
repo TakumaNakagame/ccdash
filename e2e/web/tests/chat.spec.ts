@@ -105,6 +105,10 @@ test("pin and watch later from the session menu", async ({ page, request }) => {
   await (await menu(page)).getByRole("button", { name: "あとで見る", exact: true }).click();
   await expect.poll(async () => (await row(request, sid))?.later ?? false).toBe(true);
   // The list shows both: the pin on the row, the row in the あとで見る block.
+  // Seen first: an unread row goes to the 新着 band instead (the chat marks
+  // it seen only after a 3 s dwell, which the clicks above may not reach).
+  await request.post(api(`/api/sessions/${sid}/seen`));
+  await expect.poll(async () => { const r = await row(request, sid); return r ? !!r.unseen : true; }).toBe(false); // left out when false
   await page.goto("/#/s");
   const listed = page.locator(`.srow[data-sid="${sid}"]`).first();
   await expect(listed).toBeVisible();
