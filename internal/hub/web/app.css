@@ -1357,3 +1357,7 @@ body.kids-open:not(.side-open) header#top, body.kids-open:not(.side-open) #login
 .rail-row.working, .rail-entry.working { position: relative; }
 .rail-row.working:not(.on) { background: linear-gradient(90deg, color-mix(in srgb, #a78bfa 7%, transparent), transparent 60%); }
 .rail-row.working .beam { padding: 1.5px; }
+/* 統括 page: unread (NEW) rows, like the session list's. */
+.rail-row.unseen:not(.on) { box-shadow: inset 3px 0 0 var(--accent); }
+.rail-row.unseen .t { font-weight: 600; }
+.rail-row .chip.new, .rail-entry .chip.new { font-size: var(--fs-xs); padding: 0 6px; flex: none; }

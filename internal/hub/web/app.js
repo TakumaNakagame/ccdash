@@ -2180,6 +2180,9 @@ const RECENT_REPLY_MS = 30 * 60 * 1000;
 // as seen (twin of seenDwell in internal/tui). engagedTile is the grid tile
 // last clicked / focused — the only tile that can become seen.
 const SEEN_DWELL_MS = 3000;
+// ANSWER_PATH: the device routes that carry the operator's answer to a
+// session (typed text / keys, an approval's allow or deny).
+const ANSWER_PATH = /^\/(pty\/[^/]+\/input|approvals\/[^/]+\/decide)$/;
 let engagedTile = null;
 function recentReply(s) {
   return !!s && !s.unseen && s.status !== "active" && s.attention !== "needs_you" && !s.pending_count &&
@@ -2410,7 +2413,8 @@ function sessionRow(id, s, live, info, showGroup, sel = null, brief = null, host
 // here and released by the card that answers them (releaseDialogHold).
 const DIALOG_TOOLS = new Set(["AskUserQuestion", "ExitPlanMode"]);
 
-function renderApprovals(el, id, aps, sessions, hostName = "") {
+// onDecided: called after an allow / deny went through (a chat marks itself seen).
+function renderApprovals(el, id, aps, sessions, hostName = "", onDecided = null) {
   aps = (aps || []).filter((a) => !DIALOG_TOOLS.has(a.tool));
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
   // Polled: redraw only when the list changes, so a scrolled tool input or
@@ -2430,7 +2434,7 @@ function renderApprovals(el, id, aps, sessions, hostName = "") {
     let input = "";
     try { if (rest != null) input = JSON.stringify(rest, null, 2); } catch {}
     const decide = async (behavior, keep = false) => {
-      try { await dev(id).post(`/approvals/${a.id}/decide`, { behavior, keep }); toast(behavior === "allow" ? T("許可しました") : T("拒否しました")); }
+      try { await dev(id).post(`/approvals/${a.id}/decide`, { behavior, keep }); toast(behavior === "allow" ? T("許可しました") : T("拒否しました")); onDecided?.(); }
       catch (e) { toast(e.message); }
     };
     return h("div", { class: "approval" },
@@ -6066,11 +6070,12 @@ function orchRailView(mount, bucket) {
     const word = needs ? T("要対応") : s.status === "active" ? T("作業中") : s.status === "idle" ? T("待機中") : T("停止");
     const on = cur.id === s._dev && cur.sid === s.session_id;
     const working = s.status === "active";
-    return h("a", { class: "rail-row" + (on ? " on" : "") + (working ? " working" : ""), href: orchHref(s) },
+    return h("a", { class: "rail-row" + (on ? " on" : "") + (working ? " working" : "") + (s.unseen ? " unseen" : ""), href: orchHref(s), title: s.unseen ? T("最後に見た後に進捗あり") : null },
       h("span", { class: "sdot", style: `--c:${sessionColorOf(s)}` }),
       h("span", { class: "ref mono" }, sref(s, s._dev)),
       h("span", { class: "t" }, sessionTitle(s)),
       multi ? h("span", { class: "muted small" }, s._devName) : null,
+      s.unseen ? h("span", { class: "chip new" }, "NEW") : null,
       h("span", { class: "w small" + (needs ? " warn" : "") }, word),
       working ? beamEl() : null);
   };
@@ -6106,7 +6111,8 @@ function orchRailView(mount, bucket) {
       onclick: s ? null : () => { setOrchOpen(key, !open); render(); } },
       chev, badge, h("span", { class: "nm" }, label), ref ? h("span", { class: "ref mono" }, ref) : null,
       multi && s ? h("span", { class: "muted small" }, s._devName) : null,
-      h("span", { class: "sp" }), n ? h("span", { class: "chip warnfill" }, n) : rows ? h("span", { class: "muted small" }, rows.length) : null,
+      h("span", { class: "sp" }), s?.unseen ? h("span", { class: "chip new", title: T("最後に見た後に進捗あり") }, "NEW") : null,
+      n ? h("span", { class: "chip warnfill" }, n) : rows ? h("span", { class: "muted small" }, rows.length) : null,
       working ? beamEl() : null);
     return [head, open && rows ? h("div", { class: "rail-acc", style: color ? `--pc:${color}` : null }, rows.length ? groupsOf(key, rows, multi) : h("div", { class: "muted small rail-empty" }, T("セッションはありません"))) : null];
   };
@@ -6421,7 +6427,21 @@ function sharedGet(id, path, ttl = 1200) {
 function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceName: devName = "", headerExtra = null, orch = false }) {
   const tile = compact || decisionOnly; // one of many on screen
   const bucket = [];
-  const d = dev(id);
+  // Answering from here is reading it: what is typed or decided in this
+  // chat (a 子セッション card included, which otherwise needs a click and
+  // a dwell, and often leaves before the dwell is over) marks it seen.
+  const d0 = dev(id);
+  const seenNow = () => {
+    if (!sid) return;
+    d0.post(`/api/sessions/${encodeURIComponent(sid)}/seen`, {}).catch(() => {});
+    if (session) { session.unseen = false; if (session.attention === "done") session.attention = ""; }
+  };
+  const d = { ...d0, post: async (p, json) => {
+    const r = await d0.post(p, json);
+    // A resume with a prompt (送信で再開) is an answer too.
+    if (ANSWER_PATH.test(p) || (p === "/pty/start" && json?.resumeId && json.resumeId === sid)) seenNow();
+    return r;
+  } };
   let name = devName;
   let session = null, ptyKey = key || null, hosted = false, info = null;
   let lastStat = "", items = [], pendingSends = [];
@@ -7139,7 +7159,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     }
 
     // approvals for this session
-    renderApprovals(approvalsEl, id, sid ? aps.filter((a) => a.session_id === sid) : [], sessions);
+    renderApprovals(approvalsEl, id, sid ? aps.filter((a) => a.session_id === sid) : [], sessions, "", seenNow);
     approvalsEl.querySelector("h2")?.remove();
 
     // transcript
