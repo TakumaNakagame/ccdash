@@ -64,17 +64,18 @@ var taskWriteTools = []map[string]any{
 	{
 		"name": "add_task",
 		"description": "Add a task to the to-do list (this machine's unless host says otherwise). Give it a key when it has one (Jira key, PR URL, misc:<slug>) so automated syncs recognise it. " +
-			"project is a ccdash project (created on first use). The calling session is linked to the task.",
+			"project is an existing ccdash project (list_projects); a name no host has is refused unless new_project is true. The calling session is linked to the task.",
 		"inputSchema": required(map[string]any{
-			"title":    map[string]any{"type": "string", "description": "what to do, in the operator's language"},
-			"key":      map[string]any{"type": "string"},
-			"priority": map[string]any{"type": "integer", "enum": []int{1, 2, 3, 4}, "description": "1 now, 2 this week, 3 soon (default), 4 someday"},
-			"plan":     planArg,
-			"due":      map[string]any{"type": "string", "description": "deadline YYYY-MM-DD"},
-			"project":  map[string]any{"type": "string"},
-			"note":     map[string]any{"type": "string"},
-			"links":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			"sessions": sessionList,
+			"title":       map[string]any{"type": "string", "description": "what to do, in the operator's language"},
+			"key":         map[string]any{"type": "string"},
+			"priority":    map[string]any{"type": "integer", "enum": []int{1, 2, 3, 4}, "description": "1 now, 2 this week, 3 soon (default), 4 someday"},
+			"plan":        planArg,
+			"due":         map[string]any{"type": "string", "description": "deadline YYYY-MM-DD"},
+			"project":     map[string]any{"type": "string"},
+			"new_project": newProjectArg,
+			"note":        map[string]any{"type": "string"},
+			"links":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"sessions":    sessionList,
 		}, "title"),
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false},
 	},
@@ -87,7 +88,8 @@ var taskWriteTools = []map[string]any{
 			"key":          map[string]any{"type": "string"},
 			"priority":     map[string]any{"type": "integer", "enum": []int{1, 2, 3, 4}},
 			"due":          map[string]any{"type": "string", "description": `YYYY-MM-DD; "" clears`},
-			"project":      map[string]any{"type": "string", "description": `"" takes it out of its project`},
+			"project":      map[string]any{"type": "string", "description": `an existing project; "" takes it out of its project`},
+			"new_project":  newProjectArg,
 			"note":         map[string]any{"type": "string", "description": "replaces the note"},
 			"add_links":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			"remove_links": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -216,6 +218,7 @@ type taskArgs struct {
 	Tasks           []string             `json:"tasks"`
 	Bucket          string               `json:"bucket"`
 	Project         *string              `json:"project"`
+	NewProject      bool                 `json:"new_project"`
 	Query           string               `json:"query"`
 	Status          string               `json:"status"`
 	IncludeFinished bool                 `json:"include_finished"`
@@ -271,6 +274,13 @@ func (s *Server) callTask(ctx context.Context, name string, raw json.RawMessage)
 			return fmt.Errorf("task is required")
 		}
 		return nil
+	}
+	if a.Project != nil && (name == "add_task" || name == "update_task") {
+		p, err := s.pickProject(ctx, *a.Project, a.NewProject)
+		if err != nil {
+			return nil, true, err
+		}
+		a.Project = &p
 	}
 	switch name {
 	case "list_tasks":

@@ -164,8 +164,8 @@ Orchestrator rule — the operator made this session their orchestrator: take re
 them out, watch, report. Never investigate, edit or run things yourself, nor through
 subagents: every piece of work goes to another session with start_session.
 - Brief: goal / background + links / what to do / done when / what needs the operator's
-  confirmation. ccdash appends the operator's standing notes — don't retype them. cwd =
-  the project's directory (list_projects); always name the job in workdir.
+  confirmation. ccdash appends the operator's standing notes — don't retype them. Use an
+  existing project (list_projects), cwd = its dir; name the job in workdir.
 - After a start give the operator the ref and url. Watch with my_sessions (since_last);
   message a child the way its reach says.
 - Never pass on an approval or a permission: when a child needs the operator, give its url.`
