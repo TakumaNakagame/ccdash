@@ -143,6 +143,11 @@ func TestPrepareStartWorkdir(t *testing.T) {
 	if err := d.SetBriefCommon(ctx, "日本語で"); err != nil {
 		t.Fatal(err)
 	}
+	for _, bad := range []string{"src", "./x", dir + "/../x"} {
+		if _, code, err := s.prepareStart(ctx, ptyStartReq{Cwd: bad, Prompt: "x"}); err == nil || code != 400 {
+			t.Errorf("cwd %q: %d %v", bad, code, err)
+		}
+	}
 	req, _, err := s.prepareStart(ctx, ptyStartReq{Cwd: dir, Prompt: "見積もり\n", Workdir: "llm", WorkdirRule: true})
 	if err != nil {
 		t.Fatal(err)

@@ -56,6 +56,11 @@ func (s *Server) prepareStart(ctx context.Context, req ptyStartReq) (ptyStartReq
 		// Refused by spawnPTY too; say so before the setup command runs.
 		return req, http.StatusBadRequest, fmt.Errorf("prompt must not start with '-'")
 	}
+	cwd, err := startDir(req.Cwd)
+	if err != nil {
+		return req, http.StatusBadRequest, err
+	}
+	req.Cwd = cwd
 	project := strings.TrimSpace(req.Project)
 	dir, pbrief := "", ""
 	if project != "" {
@@ -122,6 +127,19 @@ func (s *Server) prepareStart(ctx context.Context, req ptyStartReq) (ptyStartReq
 		return req, http.StatusBadRequest, fmt.Errorf("%s is not a directory on this machine", req.Cwd)
 	}
 	return req, 0, nil
+}
+
+// startDir checks a caller's directory: absolute, and named without "..",
+// so it says where it is by itself (a relative one would mean something
+// under the collector's own directory).
+func startDir(cwd string) (string, error) {
+	if cwd == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(cwd) || strings.Contains(cwd, "..") {
+		return "", fmt.Errorf("cwd must be an absolute path without \"..\", got %q", cwd)
+	}
+	return filepath.Clean(cwd), nil
 }
 
 // runSetup runs the operator's setup command through the login shell (like
