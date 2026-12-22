@@ -63,24 +63,46 @@ func (p Place) Name(rel string) string {
 // shown: the cwd, another worktree of its repository, or — for one file —
 // the session having written it with Write / Edit. It says nothing about
 // the file being there.
+//
+// Containment is decided on the names alone: a path outside these places
+// is refused without touching the disk, so asking about one says nothing.
 func (x *Index) Place(p string) (Place, error) {
-	rel, err := x.root.Rel(p)
-	if err == nil && (!x.root.Broad || !filepath.IsAbs(p)) {
-		return Place{Root: x.root, Rel: rel, Path: rel}, nil
-	}
 	if !filepath.IsAbs(p) {
-		return Place{}, err
+		rel, err := x.root.Rel(p)
+		return Place{Root: x.root, Rel: rel, Path: rel}, err
 	}
 	abs := filepath.Clean(p)
+	if !x.root.Broad {
+		for _, dir := range []string{x.cwd, x.root.Dir()} {
+			if rel, ok := under(dir, abs); ok {
+				return Place{Root: x.root, Rel: rel, Path: rel}, nil
+			}
+		}
+	}
 	for _, t := range x.trees {
-		if rel, err := t.Rel(abs); err == nil {
+		if rel, ok := under(t.Dir(), abs); ok {
 			return Place{Root: t, Rel: rel, Path: filepath.Join(t.Dir(), filepath.FromSlash(rel))}, nil
 		}
 	}
-	if _, ok := x.facts.wrote[abs]; ok && ownFile(abs) {
-		return Place{Root: fileview.System(), Rel: strings.TrimPrefix(abs, "/"), Path: abs, One: true}, nil
+	// The transcript's own string is what gets opened, never the caller's.
+	for own := range x.facts.wrote {
+		if own == abs && ownFile(own) {
+			return Place{Root: fileview.System(), Rel: strings.TrimPrefix(own, "/"), Path: own, One: true}, nil
+		}
 	}
 	return Place{}, fileview.ErrOutside
+}
+
+// under: abs relative to dir, when it is dir or lies in it by name.
+func under(dir, abs string) (string, bool) {
+	rel, err := filepath.Rel(dir, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	if rel == "." {
+		rel = ""
+	}
+	return filepath.ToSlash(rel), true
 }
 
 // ownFile: the file itself isn't a link, so what is read is what was
@@ -142,9 +164,6 @@ func (x *Index) Resolve(ref string) (Ref, bool) {
 	set := func(cands []string) bool {
 		seen := map[string]bool{}
 		for _, c := range cands {
-			if _, err := os.Lstat(c); err != nil {
-				continue // the common case, before anything is resolved
-			}
 			path, dir, _, ok := x.look(c)
 			if !ok || seen[path] {
 				continue
