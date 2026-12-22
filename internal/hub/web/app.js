@@ -4360,7 +4360,7 @@ function askScreenCard(a, keys, d, ptyKey) {
 
 // sessionMenu: the TUI's per-session keys (t rename, T group, p project,
 // P project color, f pin, x archive, ctrl+t title) as one dialog.
-function sessionMenu(id, s, groups, refresh) {
+function sessionMenu(id, s, groups, refresh, actions = null) {
   const sid = s.session_id;
   const d = dev(id);
   const post = async (path, json, done) => {
@@ -4390,8 +4390,11 @@ function sessionMenu(id, s, groups, refresh) {
         toast(done); refresh();
       } catch (e) { toast(e.message); }
     };
+    // From a chat's bar: what its bar hides when narrow (ファイル, 差分, …).
+    const acts = actions ? actions(close) : [];
     body.append(
       h("h1", {}, (s.num ? sref(s, id) + " " : "") + sessionTitle(s)),
+      acts.length ? h("div", { class: "menu-grid menu-acts" }, acts) : null,
       h("datalist", { id: "group-names" }, groups.map((g) => h("option", { value: g }))),
       h("label", {}, T("タイトル（空にすると自動のものに戻す）")),
       h("div", { class: "row" }, title, h("button", { type: "button", class: "btn", onclick: () => { close(); post("/title", { title: title.value.trim() }, T("タイトルを保存しました")); } }, T("保存"))),
@@ -6265,7 +6268,7 @@ function orchRailView(mount, bucket) {
 // bar (0019 §5) — 「即応 · low」 — and the place to change it. Nothing for
 // other sessions, or on a collector without /api/orchestrator-defaults.
 function orchEffortChip(id, sid) {
-  const el = h("button", { type: "button", class: "chip quick", hidden: true, title: T("この統括の effort（次に起動・再開したときから効きます）") });
+  const el = h("button", { type: "button", class: "chip quick bar-more", hidden: true, title: T("この統括の effort（次に起動・再開したときから効きます）") });
   (async () => {
     const rows = (await sharedGet(id, "/api/sessions").catch(() => [])) || [];
     const s = rows.find((x) => x.session_id === sid);
@@ -6536,12 +6539,12 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
   const freshEl = h("span", { hidden: true });
   const waitEl = h("span", { hidden: true });
   const roleEl = h("span", { hidden: true });
-  const termBtn = h("a", { class: "btn small", href: "#" }, T("ターミナル"));
-  const endBtn = h("button", { class: "btn small danger", hidden: true, title: T("claude を終了してアーカイブする"), onclick: async () => {
+  const termBtn = h("a", { class: "btn small bar-more", href: "#" }, T("ターミナル"));
+  const endBtn = h("button", { class: "btn small danger bar-more", hidden: true, title: T("claude を終了してアーカイブする"), onclick: async () => {
     if (!confirm(END_CONFIRM)) return;
     try { toast(await endAndArchive(d, ptyKey, sid)); } catch (e) { toast(e.message); }
   } }, T("終了"));
-  const restartBtn = h("button", { class: "btn small", hidden: true, title: T("claude を終了して --resume で起動し直す"), onclick: async () => {
+  const restartBtn = h("button", { class: "btn small bar-more", hidden: true, title: T("claude を終了して --resume で起動し直す"), onclick: async () => {
     if (!confirm(T("このセッションの claude を再起動しますか？（終了して claude --resume で起動し直します。応答中の内容は中断されます）"))) return;
     restartBtn.disabled = true;
     try { await d.post(`/pty/${encodeURIComponent(ptyKey)}/restart`, {}); toast(T("再起動しました")); }
@@ -6549,7 +6552,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     finally { restartBtn.disabled = false; setTimeout(poll, 800); }
   } }, T("再起動"));
   let allGroups = [];
-  const diffBtn = h("a", { class: "btn small", hidden: true, title: T("変更の差分を見てコメントする") }, T("差分"));
+  const diffBtn = h("a", { class: "btn small bar-more", hidden: true, title: T("変更の差分を見てコメントする") }, T("差分"));
   // The file pane (0012): this button opens the session's tree; open_file
   // calls — this session's own (target self) and its children's (target
   // parent, on any host) — open the file they name (checkViews).
@@ -6566,11 +6569,18 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.focus();
   };
-  const filesBtn = tile ? null : h("button", { class: "btn small", type: "button", hidden: true, title: T("作業ディレクトリのファイルを横に表示"), onclick: () => openFiles("") },
+  const filesBtn = tile ? null : h("button", { class: "btn small bar-more", type: "button", hidden: true, title: T("作業ディレクトリのファイルを横に表示"), onclick: () => openFiles("") },
     icon("folder"), h("span", { class: "hide-sm" }, T("ファイル")));
   bucket.push(() => { if (filePaneCur?.owner === paneOwner) filePaneCur.close(); });
   let lastUsage = null;
-  const menuBtn = h("button", { class: "btn small", title: T("セッションの操作"), onclick: () => session ? sessionMenu(id, session, allGroups, poll) : toast(T("まだセッションが登録されていません")), "aria-label": T("セッションの操作") }, icon("more"));
+  // The session's details and settings (title, color, project, …). On the
+  // chat page a click anywhere on the bar's free space opens it too, and it
+  // lists what the bar hides when narrow.
+  const barMore = () => [filesBtn, diffBtn, termBtn, restartBtn, endBtn, ...[headerExtra].flat()].filter((b) => b?.classList?.contains("bar-more") && !b.hidden);
+  const menuActions = (close) => barMore().map((b) => h("button", { type: "button", class: "btn" + (b.classList.contains("danger") ? " danger" : ""), title: b.title || "",
+    onclick: () => { close(); b.click(); } }, b.textContent.trim() || b.title));
+  const openMenu = () => session ? sessionMenu(id, session, allGroups, poll, compact || decisionOnly ? null : menuActions) : toast(T("まだセッションが登録されていません"));
+  const menuBtn = h("button", { class: "btn small" + (compact ? "" : " icon"), title: T("セッションの詳細と設定"), onclick: openMenu, "aria-label": T("セッションの詳細と設定") }, icon("settings"));
   const chatHref = () => sid ? `#/d/${id}/s/${encodeURIComponent(sid)}` : `#/d/${id}/p/${encodeURIComponent(ptyKey)}`;
   const stopTop = h("button", { class: "btn small" + (compact ? " icon" : ""), type: "button", title: T("Esc を送って作業を中断"), "aria-label": T("中断"), hidden: true, onclick: () => keys("\x1b") }, icon("stop"), compact ? null : T("中断"));
   // Tile: maximise / restore (double-click the title does the same).
@@ -6588,8 +6598,14 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
       h("a", { class: "btn small icon", href: "#", title: T("チャット画面で開く"), "aria-label": T("チャット画面で開く"), onclick: (e) => { e.preventDefault(); location.hash = chatHref(); } }, icon("open")),
       maxBtn, menuBtn,
       h("button", { class: "btn small icon tile-close", type: "button", title: T("グリッドから外す"), "aria-label": T("グリッドから外す"), onclick: () => root.dispatchEvent(new CustomEvent("tile-close", { bubbles: true })) }, icon("x")))
-    : h("div", { class: "term-bar" },
-      h("a", { class: "btn small icon", href: listHash, "aria-label": T("戻る"), title: T("戻る"), onclick: (e) => { e.preventDefault(); goBack(); } }, icon("back")), titleEl, roleEl, freshEl, waitEl, statusEl, headerExtra, filesBtn, diffBtn, termBtn, restartBtn, endBtn, menuBtn);
+    : h("div", { class: "term-bar chat-head", title: T("クリックでセッションの詳細と設定") },
+      h("a", { class: "btn small icon", href: listHash, "aria-label": T("戻る"), title: T("戻る"), onclick: (e) => { e.preventDefault(); goBack(); } }, icon("back")), titleEl,
+      h("span", { class: "bar-chips" }, roleEl, freshEl, waitEl, statusEl), headerExtra, filesBtn, diffBtn, termBtn, restartBtn, endBtn, menuBtn);
+  // The chat page's bar: its free space (the title, the chips) opens the menu.
+  if (!compact && !decisionOnly) bar.addEventListener("click", (e) => {
+    if (e.target.closest("a, button, input, select, textarea")) return;
+    openMenu();
+  });
   if (compact) titleEl.addEventListener("dblclick", () => root.dispatchEvent(new CustomEvent("tile-max", { bubbles: true })));
   const log = h("div", { class: "chat-log" }, h("div", { class: "empty" }, T("読み込み中…")));
   const scroller = h("div", { class: "chat" }, log);
