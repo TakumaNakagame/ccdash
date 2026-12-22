@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -20,7 +19,8 @@ func TestStandInGetsNoToken(t *testing.T) {
 	defer srv.Close()
 	t.Setenv("CCDASH_RELEASES_API", srv.URL+"/repos/x/y")
 	t.Setenv("CCDASH_GITHUB_TOKEN", "secret-token")
-	tokenOnce = sync.Once{}
+	resetToken()
+	defer resetToken()
 	_, err := LatestTag(context.Background(), ChannelStable)
 	if err == nil || !strings.Contains(err.Error(), "no release asset") {
 		t.Fatalf("LatestTag through the stand-in: %v", err)

@@ -78,13 +78,7 @@ func ReleaseInfo(ctx context.Context, tag string) (notes string, err error) {
 	if tag != "" {
 		url = apiBase() + "/releases/tags/" + tag
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", err
-	}
-	setAPIHeaders(req)
-	c := &http.Client{Timeout: 10 * time.Second}
-	resp, err := c.Do(req)
+	resp, err := apiDo(ctx, &http.Client{Timeout: 10 * time.Second}, url)
 	if err != nil {
 		return "", err
 	}
@@ -285,33 +279,77 @@ func setAPIHeaders(req *http.Request) {
 	}
 }
 
+// tokenTTL: how long a token is reused. The collector lives for days, and
+// `gh auth token` may hand out one that lives an hour (a GitHub App's).
+const tokenTTL = 10 * time.Minute
+
 var (
-	tokenOnce sync.Once
-	token     string
+	tokenMu sync.Mutex
+	token   string
+	tokenAt time.Time // zero = not looked up
 )
 
 // apiToken looks for a GitHub token in CCDASH_GITHUB_TOKEN, GITHUB_TOKEN,
-// GH_TOKEN, then `gh auth token`. Resolved once per process; empty means
-// fall back to anonymous access.
+// GH_TOKEN, then `gh auth token`; empty means anonymous access.
 func apiToken() string {
-	tokenOnce.Do(func() {
-		for _, k := range []string{"CCDASH_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"} {
-			if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-				token = v
-				return
-			}
-		}
-		if _, err := exec.LookPath("gh"); err != nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		out, err := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com").Output()
-		if err == nil {
-			token = strings.TrimSpace(string(out))
-		}
-	})
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	if tokenAt.IsZero() || time.Since(tokenAt) > tokenTTL {
+		token, tokenAt = findToken(), time.Now()
+	}
 	return token
+}
+
+// rejectToken forgets old after GitHub refused it: the next apiToken looks
+// again, and answers "" (anonymous: releases are public) when all it can
+// find is the same one.
+func rejectToken(old string) {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	if token != old {
+		return // somebody else already has a newer one
+	}
+	token, tokenAt = findToken(), time.Now()
+	if token == old {
+		token = ""
+	}
+}
+
+func findToken() string {
+	for _, k := range []string{"CCDASH_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	if _, err := exec.LookPath("gh"); err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// apiDo sends a GitHub REST API GET. A 401 means the token went bad (it
+// expired, or was revoked): it is looked up again, then done without.
+func apiDo(ctx context.Context, c *http.Client, url string) (*http.Response, error) {
+	for try := 0; ; try++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return nil, err
+		}
+		setAPIHeaders(req)
+		resp, err := c.Do(req)
+		tok := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		if err != nil || resp.StatusCode != http.StatusUnauthorized || tok == "" || try == 2 {
+			return resp, err
+		}
+		resp.Body.Close()
+		rejectToken(tok)
+	}
 }
 
 // rateLimitHint explains a 403 from the API.
@@ -323,13 +361,7 @@ func rateLimitHint() string {
 }
 
 func getJSON(ctx context.Context, url string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	setAPIHeaders(req)
-	c := &http.Client{Timeout: 10 * time.Second}
-	resp, err := c.Do(req)
+	resp, err := apiDo(ctx, &http.Client{Timeout: 10 * time.Second}, url)
 	if err != nil {
 		return err
 	}
