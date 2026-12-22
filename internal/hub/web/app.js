@@ -439,9 +439,18 @@ function route() {
     history.replaceState(null, "", "#/");
     setTimeout(() => loginDialog(decodeURIComponent(lm[1])), 0);
   }
+  // #/go/<dev>/<sid> (a notification, a <hub>/s/<id> link): the chat on
+  // the page this browser shows chats on (sessionLinkHash).
+  const gm = /^#\/go\/([^/]+)\/([^/?]+)\/?$/.exec(location.hash);
+  if (gm) {
+    const d = decodeURIComponent(gm[1]), s = decodeURIComponent(gm[2]);
+    history.replaceState(history.state, "", sessionLinkHash(d, s, "", sessionHome));
+    noteOutsideView(d, s);
+  }
   cleanup.forEach((f) => { try { f(); } catch {} });
   cleanup = [];
   const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  noteSessionHome(parts[0]);
   paintShell(parts);
   if (parts[0] !== "o") closeOrchSplit();
   // The header's グリッド is a toggle: on the grid it leads back to where
@@ -3628,10 +3637,43 @@ async function followPortalLink(e) {
   const from = location.hash;
   try {
     const r = await api(`/api/locate/${encodeURIComponent(sid)}`);
-    location.hash = sessionLinkHash(r.device_id, sid, from);
+    linkView(u);
+    location.hash = sessionLinkHash(r.device_id, sid, from, sessionHome);
+    noteOutsideView(r.device_id, sid);
   } catch {
     toast(T("このセッションを持つ端末が見つかりません（オフラインかもしれません）"), 4000);
   }
+}
+
+// sessionHome: which of the two pages that show a chat this browser used
+// last — "o" (the 統括 page) or "d" (the session list). A link to a session
+// opened from neither (a notification, home, a fresh window) lands there.
+const sessionHomeKey = "ccdash.sessionHome";
+let sessionHome = (() => { try { return localStorage.getItem(sessionHomeKey) || "d"; } catch { return "d"; } })();
+function noteSessionHome(first) {
+  const home = first === "o" ? "o" : first === "d" || first === "s" ? "d" : "";
+  if (!home || home === sessionHome) return;
+  sessionHome = home;
+  try { localStorage.setItem(sessionHomeKey, home); } catch {}
+}
+
+// linkView: a link that names a View (?view=) opens in it; one that doesn't
+// keeps the View that is picked.
+function linkView(u) {
+  const v = u?.searchParams?.get("view");
+  if (v && v !== viewSel) setView(v);
+}
+
+// noteOutsideView says so when a session opened from a link is not in the
+// picked View: the chat opens anyway and the View stays (chats are never
+// narrowed), so the list beside it may not show the row.
+async function noteOutsideView(dev, sid) {
+  if (!viewNarrows()) return;
+  try {
+    const { sessions } = await allSessions();
+    const s = sessions.find((x) => x._dev === dev && x.session_id === sid);
+    if (s && !viewIndex(viewDefs, sessions).has(viewSel, s)) toast(T("このセッションは View「{0}」に入っていません（View はそのまま）", viewName()), 5000);
+  } catch {}
 }
 
 // ---- document preview (Markdown / HTML reports Claude wrote or sent) ----
@@ -5971,11 +6013,15 @@ function orchLinkTarget(href, base) {
   return m ? `#/o/${m[1]}/${m[2]}` : "";
 }
 
-// sessionLinkHash: where a <hub>/s/<id> link (what ccdash mcp hands out)
-// lands once its device is known — the 統括 page keeps it there.
-function sessionLinkHash(dev, sid, from) {
-  const d = encodeURIComponent(dev), s = encodeURIComponent(sid);
-  return String(from || "").startsWith("#/o") ? `#/o/${d}/${s}` : `#/d/${d}/s/${s}`;
+// sessionLinkHash: where a link to a session lands once its device is
+// known — a <hub>/s/<id> link (what ccdash mcp hands out), a notification,
+// #/go/<dev>/<sid>. The page it was opened from keeps it: the 統括 page, or
+// the session list; from any other page (home, tasks, a fresh window) the
+// one of the two this browser used last (home: "o" = 統括, else the list).
+function sessionLinkHash(dev, sid, from, home) {
+  const d = encodeURIComponent(dev), s = encodeURIComponent(sid), f = String(from || "");
+  const orch = f.startsWith("#/o") || (!/^#\/(d|s)(\/|$)/.test(f) && home === "o");
+  return orch ? `#/o/${d}/${s}` : `#/d/${d}/s/${s}`;
 }
 
 // railCounts: 判断待ち / 作業中 / 報告あり / 終わり over rows.
@@ -8760,8 +8806,10 @@ function installListFold() {
   navigator.serviceWorker?.addEventListener("message", (e) => {
     if (e.data?.type !== "open" || !e.data.url) return;
     const u = new URL(e.data.url, location.href);
-    if (u.origin === location.origin && u.pathname === "/" && u.hash) location.hash = u.hash; // keeps the View in the URL
-    else location.href = e.data.url;
+    if (u.origin === location.origin && u.pathname === "/" && u.hash) {
+      linkView(u);
+      location.hash = u.hash; // keeps the View in the URL
+    } else location.href = e.data.url;
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkUpdate(); badgeTick(); pollRestartMark(); } });
   window.addEventListener("hashchange", () => { noteHash(); navigate(); });

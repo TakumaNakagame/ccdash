@@ -89,3 +89,26 @@ func TestViewProjectOrder(t *testing.T) {
 		t.Errorf("past the end: %v", got)
 	}
 }
+
+// A jump to a session in another View (the children window's enter) keeps
+// the View, like a link in the portal: the session joins the list until
+// another View is picked.
+func TestJumpKeepsView(t *testing.T) {
+	m := viewModel(t)
+	m.pickView("v1")
+	_ = m.jumpToSession("h", "#3")
+	if m.viewSel != "v1" {
+		t.Fatalf("the View changed to %q", m.viewSel)
+	}
+	if got := shownIDs(m); !slices.Equal(got, []string{"h", "k", "w"}) {
+		t.Fatalf("list %v", got)
+	}
+	if m.currentSessionID() != "h" || !strings.Contains(m.flash, "Work") {
+		t.Errorf("selected %q, flash %q", m.currentSessionID(), m.flash)
+	}
+	m.pickView("v2")
+	m.pickView("v1")
+	if got := shownIDs(m); !slices.Equal(got, []string{"k", "w"}) {
+		t.Errorf("after picking a View again: %v", got)
+	}
+}

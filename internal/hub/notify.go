@@ -458,7 +458,7 @@ func watchOnce(ctx context.Context, c *http.Client, d Device, st *watchState) ([
 			continue
 		}
 		st.lastSent[key] = time.Now()
-		n := notification{URL: "/#/d/" + d.ID + "/s/" + url.PathEscape(s.SessionID), Tag: d.ID + ":" + s.SessionID, session: &s}
+		n := notification{URL: sessionGo(d.ID, s.SessionID, ""), Tag: d.ID + ":" + s.SessionID, session: &s}
 		switch s.Attention {
 		case model.AttentionNeedsYou:
 			label := "要対応"
@@ -757,7 +757,19 @@ func (h *Hub) handleSessionLink(w http.ResponseWriter, r *http.Request) {
 			`<p style="font-family:sans-serif">No device has this session (it may be offline). <a href="/">Open the portal</a></p>`))
 		return
 	}
-	http.Redirect(w, r, "/#/d/"+url.PathEscape(dev)+"/s/"+url.PathEscape(sid), http.StatusFound)
+	http.Redirect(w, r, sessionGo(dev, sid, r.URL.Query().Get("view")), http.StatusFound)
+}
+
+// sessionGo is the portal address of a session for a notification or a
+// <hub>/s/<id> link: #/go/<dev>/<sid>, which the page opens on the page it
+// shows chats on (the 統括 page or the session list) and in the View it is
+// on — unless view names one.
+func sessionGo(dev, sid, view string) string {
+	q := ""
+	if view != "" {
+		q = "?view=" + url.QueryEscape(view)
+	}
+	return "/" + q + "#/go/" + url.PathEscape(dev) + "/" + url.PathEscape(sid)
 }
 
 // handleLocate is /s/<id> for the SPA: a session link tapped inside the

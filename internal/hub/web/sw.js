@@ -54,21 +54,27 @@ self.addEventListener("push", (event) => {
 // the session) or opens a new one.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = new URL(event.notification.data?.url || "/", self.location.origin).href;
-  event.waitUntil((async () => {
-    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    for (const w of wins) {
-      if (new URL(w.url).origin === self.location.origin) {
-        await w.focus();
-        // Keep the View the window is on (?view=, app.js).
-        const to = new URL(url), v = new URL(w.url).searchParams.get("view");
-        if (v && to.pathname === "/") to.searchParams.set("view", v);
-        return w.navigate(to.href).catch(() => w.postMessage({ type: "open", url }));
-      }
-    }
-    return self.clients.openWindow(url);
-  })());
+  event.waitUntil(openNotification(event.notification.data?.url || "/"));
 });
+
+// openNotification shows a notification's page in an open window of this
+// portal, else a new one. The address is #/go/<dev>/<sid> for a session:
+// the window opens it on the page it shows chats on (統括 or the list) and
+// in the View it is on (?view=, app.js) unless the address names one.
+async function openNotification(href) {
+  const url = new URL(href, self.location.origin).href;
+  const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  for (const w of wins) {
+    if (new URL(w.url).origin === self.location.origin) {
+      await w.focus().catch(() => {}); // only a real tap may focus
+      const to = new URL(url), v = new URL(w.url).searchParams.get("view");
+      if (v && to.pathname === "/" && !to.searchParams.has("view")) to.searchParams.set("view", v);
+      return w.navigate(to.href).catch(() => w.postMessage({ type: "open", url: to.href }));
+    }
+  }
+  return self.clients.openWindow(url);
+}
+self.openNotification = openNotification;
 
 // The share sheet POSTs title / text / url and screenshots to
 // /share-target. The files wait in Cache Storage under /__share/<id>/ until

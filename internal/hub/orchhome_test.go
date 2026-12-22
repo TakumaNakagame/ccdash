@@ -62,6 +62,15 @@ check("/s/ link on 統括", api.sessionLinkHash("local", "x1", "#/o/local/abc"),
 check("/s/ link on 統括 home", api.sessionLinkHash("local", "x1", "#/o"), "#/o/local/x1");
 check("/s/ link elsewhere", api.sessionLinkHash("local", "x1", "#/"), "#/d/local/s/x1");
 check("/s/ link, no hash", api.sessionLinkHash("local", "x1", ""), "#/d/local/s/x1");
+// A notification / #/go / a fresh window: the page this browser used last.
+check("go, 統括 used last", api.sessionLinkHash("A", "x1", "", "o"), "#/o/A/x1");
+check("go, list used last", api.sessionLinkHash("A", "x1", "", "d"), "#/d/A/s/x1");
+check("from home, 統括 used last", api.sessionLinkHash("A", "x1", "#/", "o"), "#/o/A/x1");
+check("from tasks, 統括 used last", api.sessionLinkHash("A", "x1", "#/tasks", "o"), "#/o/A/x1");
+check("from the list, 統括 used last", api.sessionLinkHash("A", "x1", "#/s", "o"), "#/d/A/s/x1");
+check("from a chat, 統括 used last", api.sessionLinkHash("A", "x1", "#/d/A/s/y", "o"), "#/d/A/s/x1");
+check("from 統括, list used last", api.sessionLinkHash("A", "x1", "#/o/A/y", "d"), "#/o/A/x1");
+check("escaped", api.sessionLinkHash("A b", "x/1", "", "o"), "#/o/A%20b/x%2F1");
 process.exit(bad ? 1 : 0);
 `
 

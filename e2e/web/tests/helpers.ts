@@ -55,8 +55,18 @@ export async function idle(request: APIRequestContext, sid: string) {
   await expect.poll(async () => (await row(request, sid))?.status, { timeout: 20_000 }).toBe("idle");
 }
 
-// menu opens the chat's session menu (the … button).
+// menu opens the chat's session menu (the settings button on its bar).
 export async function menu(page: Page) {
-  await page.getByRole("button", { name: "セッションの操作" }).click();
+  await page.getByRole("button", { name: "セッションの詳細と設定" }).click();
   return page.locator("#dlg");
+}
+
+// barAction presses one of the chat bar's buttons (ファイル, 差分, ターミナル
+// …): on the bar when the chat is wide enough, else from the session menu,
+// which lists what the bar hides.
+export async function barAction(page: Page, name: string) {
+  const onBar = page.locator(".chat-head").locator("a, button").filter({ hasText: name });
+  // The buttons show once the session has loaded; a narrow chat keeps them off the bar.
+  if (await onBar.first().waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false)) return onBar.first().click();
+  await (await menu(page)).locator(".menu-acts").getByRole("button", { name }).click();
 }

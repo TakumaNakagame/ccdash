@@ -61,7 +61,7 @@ func TestWatchOnce(t *testing.T) {
 	// The collector marks a question.
 	set(`[{"session_id":"s1","num":7,"title":"build the thing","status":"active","attention":"needs_you","attention_reason":"質問: 好きな季節は？","first_seen":"2026-10-05T00:00:00Z","last_seen":"2026-10-05T00:00:00Z"}]`)
 	ns, _, _ := watchOnce(ctx, c, d, st)
-	if len(ns) != 1 || !strings.Contains(ns[0].Title, "要対応") || ns[0].URL != "/#/d/dev1/s/s1" || !strings.Contains(ns[0].Body, "#7 build the thing") || !strings.Contains(ns[0].Body, "好きな季節") {
+	if len(ns) != 1 || !strings.Contains(ns[0].Title, "要対応") || ns[0].URL != "/#/go/dev1/s1" || !strings.Contains(ns[0].Body, "#7 build the thing") || !strings.Contains(ns[0].Body, "好きな季節") {
 		t.Fatalf("question = %+v", ns)
 	}
 	if ns, _, _ := watchOnce(ctx, c, d, st); len(ns) != 0 {
@@ -181,8 +181,13 @@ func TestSessionLink(t *testing.T) {
 	hub.storeSnapshot(Device{ID: "d1"}, []model.Session{{SessionID: "x"}}, nil, nil, nil)
 	hub.storeSnapshot(Device{ID: "d2"}, []model.Session{{SessionID: "abc-123"}}, nil, nil, nil)
 	w := serve(hub.Handler(), "GET", "/s/abc-123", "", nil)
-	if w.Code != http.StatusFound || w.Header().Get("Location") != "/#/d/d2/s/abc-123" {
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "/#/go/d2/abc-123" {
 		t.Fatalf("link = %d %q", w.Code, w.Header().Get("Location"))
+	}
+	// A link that names a View opens in it.
+	w = serve(hub.Handler(), "GET", "/s/abc-123?view=v1%262", "", nil)
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "/?view=v1%262#/go/d2/abc-123" {
+		t.Fatalf("link with a View = %d %q", w.Code, w.Header().Get("Location"))
 	}
 	if w := serve(hub.Handler(), "GET", "/api/locate/abc-123", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"device_id":"d2"`) {
 		t.Fatalf("locate = %d %s", w.Code, w.Body)
