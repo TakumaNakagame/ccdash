@@ -265,7 +265,7 @@ func (s *Server) callTask(ctx context.Context, name string, raw json.RawMessage)
 				return nil, true, fmt.Errorf("bad arguments: %w", err)
 			}
 			a.SyncTasks, a.SyncedAt = p.Tasks, p.SyncedAt
-		} else if err := json.Unmarshal(raw, &a); err != nil {
+		} else if err := unmarshalArgs(raw, &a); err != nil {
 			return nil, true, fmt.Errorf("bad arguments: %w", err)
 		}
 	}

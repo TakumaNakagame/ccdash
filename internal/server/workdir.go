@@ -335,10 +335,37 @@ func (s *Server) baseFor(req ptyStartReq) string {
 	return x.BaseDir
 }
 
+// autoWorkName names a job nobody named, after the first line of its prompt.
+func autoWorkName(prompt string) string {
+	var b strings.Builder
+	n, gap := 0, false
+	for _, r := range briefTitle(prompt) {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) {
+			gap = n > 0
+			continue
+		}
+		if n >= 24 {
+			break
+		}
+		if gap {
+			b.WriteByte('-')
+			gap = false
+		}
+		b.WriteRune(r)
+		n++
+	}
+	if name, err := workName(b.String()); err == nil {
+		return name
+	}
+	return "job"
+}
+
 // inWorkFolder applies the rule to a start: it makes the folder req asks
 // for and moves the start there. A caller that knows the rule (WorkdirRule)
-// and names neither a folder nor a reason to do without is told to —
-// unless the directory already is one job's own.
+// and names neither a folder nor a reason to do without gets a folder named
+// after the prompt — unless the directory already is one job's own. It is
+// not refused: a resumed conversation may not know the argument, and an
+// orchestrator that can't start sessions can do nothing at all.
 func inWorkFolder(ctx context.Context, req ptyStartReq) (ptyStartReq, *workFolder, error) {
 	name := strings.TrimSpace(req.Workdir)
 	if name == "" {
@@ -348,7 +375,7 @@ func inWorkFolder(ctx context.Context, req ptyStartReq) (ptyStartReq, *workFolde
 		if _, _, job := workPlace(ctx, req.Cwd); job {
 			return req, nil, nil
 		}
-		return req, nil, fmt.Errorf("workdir is required: every job gets a folder of its own. Pass a short name for this one (workdir: \"local-llm\") and ccdash makes the folder — a git worktree when %s is in a repository — and starts the session there. Only when the work must happen in that very directory pass in_place with the reason instead", req.Cwd)
+		name = autoWorkName(req.Prompt)
 	}
 	w, err := makeWorkFolder(ctx, req.Cwd, name, time.Now())
 	if err != nil {
