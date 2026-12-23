@@ -105,8 +105,8 @@ func TestWorkFolderRepo(t *testing.T) {
 	}
 }
 
-// TestWorkdirRule: a caller that knows the rule must name the job or say why
-// not; an older one, and a directory that already is a job's, start as asked.
+// TestWorkdirRule: a caller that knows the rule gets a folder even when it
+// names none; an older one, and a directory that already is a job's, start as asked.
 func TestWorkdirRule(t *testing.T) {
 	ctx, dir := context.Background(), realTemp(t)
 	job := filepath.Join(dir, "work", "20261201-old")
@@ -115,7 +115,8 @@ func TestWorkdirRule(t *testing.T) {
 		req  ptyStartReq
 		want string // cwd, "" = refused
 	}{
-		"nothing named":         {ptyStartReq{Cwd: dir, WorkdirRule: true}, ""},
+		"nothing named":         {ptyStartReq{Cwd: dir, WorkdirRule: true, Prompt: "## 見積もり（LLM）を直す\nbody"}, filepath.Join(dir, "work", time.Now().Format("20060102")+"-見積もり-LLM-を直す")},
+		"no prompt either":      {ptyStartReq{Cwd: dir, WorkdirRule: true}, filepath.Join(dir, "work", time.Now().Format("20060102")+"-job")},
 		"an older MCP server":   {ptyStartReq{Cwd: dir}, dir},
 		"with a reason":         {ptyStartReq{Cwd: dir, WorkdirRule: true, InPlace: "tidying it"}, dir},
 		"a job's folder":        {ptyStartReq{Cwd: job, WorkdirRule: true}, job},

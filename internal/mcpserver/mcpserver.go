@@ -248,7 +248,7 @@ var writeTools = []map[string]any{
 			"pending: true (with started = the PTY key) when it isn't up yet, plus waiting_on when it stopped at a dialog the operator must answer.",
 		"inputSchema": required(map[string]any{
 			"cwd":             map[string]any{"type": "string", "description": "absolute path of an existing directory on the collector's machine. Optional when project has a working directory there; an explicit cwd wins over it. For work on one repository of a project that has several, that repository"},
-			"workdir":         map[string]any{"type": "string", "description": "short name of the job, for its own folder and branch, e.g. \"local-llm\" or \"fix-login\" (letters, digits, - _ .; no path, no date). Required unless in_place is given or cwd already is a job's folder"},
+			"workdir":         map[string]any{"type": "string", "description": "short name of the job, for its own folder and branch, e.g. \"local-llm\" or \"fix-login\" (letters, digits, - _ .; no path, no date). Always pass it unless in_place is given or cwd already is a job's folder"},
 			"in_place":        map[string]any{"type": "string", "description": "start in cwd itself, with no folder of its own, and why. Only for work that must happen in that very directory (running a service there, tidying it, going on with uncommitted changes) — not because the job is small or only reads"},
 			"project":         map[string]any{"type": "string", "description": "put the new session into this project: an existing one (list_projects) whenever one covers the work; its working directory and note apply"},
 			"new_project":     newProjectArg,
@@ -615,7 +615,7 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 		Rest            *bool    `json:"rest"`
 	}
 	if len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &args); err != nil {
+		if err := unmarshalArgs(raw, &args); err != nil {
 			return "", fmt.Errorf("bad arguments: %w", err)
 		}
 	}
@@ -1589,6 +1589,9 @@ func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt
 	switch {
 	case started.Base != "":
 		out["work_folder_of"] = started.Base
+		if workdir == "" {
+			out["workdir_note"] = "you gave the job no name, so its folder got one from the prompt. Next time pass workdir, a short name — also when your copy of this tool's definition doesn't list it (a resumed conversation keeps the old one); it is accepted all the same"
+		}
 	case workdir != "":
 		out["workdir_note"] = "no folder was made: the ccdash collector on " + hostLabel(h) + " is an older version (update_ccdash, if the operator wants it); the session runs in cwd itself"
 	}
