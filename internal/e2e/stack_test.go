@@ -128,12 +128,11 @@ func newStack(t *testing.T, opts ...stackOpt) *stack {
 		if err := os.MkdirAll(filepath.Dir(s.bin), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		b, err := os.ReadFile(filepath.Join(binDir, "ccdash"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(s.bin, b, 0o755); err != nil {
-			t.Fatal(err)
+		// Copied by another process: written here, the open file could be
+		// inherited by a child a parallel test forks at that moment, and
+		// running it then fails with "text file busy".
+		if out, err := exec.Command("cp", filepath.Join(binDir, "ccdash"), s.bin).CombinedOutput(); err != nil {
+			t.Fatalf("copy ccdash: %v %s", err, out)
 		}
 	default:
 		s.bin = filepath.Join(binDir, "ccdash")
