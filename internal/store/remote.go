@@ -120,7 +120,7 @@ func (r *Remote) doJSON(ctx context.Context, timeout time.Duration, method, path
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-		return fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(b)))
+		return &StatusError{resp.StatusCode, fmt.Sprintf("%s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(b)))}
 	}
 	if out == nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -398,6 +398,34 @@ func (r *Remote) Briefs(ctx context.Context, sessionID string) ([]model.Brief, e
 func (r *Remote) TellSession(ctx context.Context, sessionID string, t Tell) (Told, error) {
 	var out Told
 	err := r.doJSON(ctx, tellTimeout, http.MethodPost, sessionPath(sessionID, "message"), nil, t, &out)
+	return out, err
+}
+
+// QueueOut and TakeMail talk to this machine's own collector; through a hub
+// neither is offered.
+func (r *Remote) QueueOut(ctx context.Context, m Outgoing) error {
+	return r.doJSON(ctx, mutationTimeout, http.MethodPost, "/api/outbox", nil, m, nil)
+}
+
+func (r *Remote) TakeMail(ctx context.Context, sessionID string) (Mail, error) {
+	var out Mail
+	err := r.doJSON(ctx, mutationTimeout, http.MethodPost, sessionPath(sessionID, "mail"), nil, nil, &out)
+	return out, err
+}
+
+// HubDevice is one row of the hub's device list, as a peer reads it.
+type HubDevice struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Letter string `json:"letter,omitempty"`
+	Online bool   `json:"online"`
+}
+
+// HubDevices lists the hub's devices; r is a NewHubPeer on the hub's own
+// origin, not on one device.
+func (r *Remote) HubDevices(ctx context.Context) ([]HubDevice, error) {
+	var out []HubDevice
+	err := r.doJSON(ctx, 10*time.Second, http.MethodGet, "/api/devices", nil, nil, &out)
 	return out, err
 }
 

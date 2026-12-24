@@ -187,6 +187,12 @@ test("the file pane opens on the session's own files, and paths in a reply open 
   fs.mkdirSync(path.join(dir, "someone-elses-repo"), { recursive: true });
   const bash = JSON.stringify({ command: `mkdir -p ${made} && cd ${made} && cat > 01-決裁資料.md` });
   const { sid } = await start(request, `files\n@tool Bash ${bash}\n@say 資料は \`01-決裁資料.md\` と \`${made}/\` です。\`nowhere.md\` はありません`, { cwd: dir });
+  // A file older than the conversation is not the session's own: write it
+  // once the transcript has begun, not as soon as the session has an id.
+  await expect.poll(async () => {
+    const r = await request.get(api(`/api/sessions/${sid}/transcript?mode=tail`));
+    return r.ok() ? ((await r.json()).data ?? "").length : 0;
+  }, { timeout: 20_000 }).toBeGreaterThan(0);
   fs.mkdirSync(made, { recursive: true });
   fs.writeFileSync(path.join(made, "01-決裁資料.md"), "# 決裁資料\n");
   await idle(request, sid);

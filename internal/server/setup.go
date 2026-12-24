@@ -108,6 +108,18 @@ func (s *Server) prepareStart(ctx context.Context, req ptyStartReq) (ptyStartReq
 			req.notes = append(req.notes, model.NoteWorkdir)
 		}
 	}
+	if !req.Plain && strings.TrimSpace(req.Prompt) != "" && req.Parent != "" && model.SenderOfParent(req.Parent) == "" {
+		if req.notes == nil {
+			req.own = strings.TrimRight(req.Prompt, "\n\t ")
+			req.Prompt = req.own
+		}
+		ref := ""
+		if req.ParentHost == "" {
+			ref = s.parentRef(ctx, req.Parent)
+		}
+		req.Prompt += "\n\n" + parentNote(ref)
+		req.notes = append(req.notes, model.NoteParent)
+	}
 	if cmd := strings.TrimSpace(s.startDefaults().SessionSetupCommand); cmd != "" {
 		cwd, err := s.runSetup(ctx, cmd, req, project)
 		if err != nil {
@@ -127,6 +139,17 @@ func (s *Server) prepareStart(ctx context.Context, req ptyStartReq) (ptyStartReq
 		return req, http.StatusBadRequest, fmt.Errorf("%s is not a directory on this machine", req.Cwd)
 	}
 	return req, 0, nil
+}
+
+// parentNote tells a child how to reach the session that started it: one
+// that only knows Claude Code's SendMessage looks for its parent on its own
+// machine, finds nothing and gives up (docs/decisions/0021).
+func parentNote(ref string) string {
+	who := "この作業を始めた親セッション"
+	if ref != "" {
+		who += "（" + ref + "）"
+	}
+	return "## 親セッションへの連絡\n\n- " + who + "へは、ccdash の MCP の `tell_session`（session: \"parent\"）で送る。親が別の機械にいても届く。SendMessage や Remote Control は要らない"
 }
 
 // startDir checks a caller's directory: absolute, and named without "..",

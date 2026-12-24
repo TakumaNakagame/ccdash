@@ -109,13 +109,12 @@ Tools — each description has the details:
 		b.WriteString(`
 - Organize what the operator sees: the set_… tools (set_project, set_view, set_pinned …),
   mark_seen, archive_finished, rename_project, order_projects.
+- Talk to any session on any machine: tell_session (your parent: session "parent"); don't look
+  for it with SendMessage (this machine only; takes peer names, not refs) or Remote Control.
 - Hand work to other sessions: start_session (always pass workdir: the job's own folder) makes
-  you the new session's parent;
-  my_sessions shows your children in one call (use it instead of searching list_sessions)
-  and, in reach, how to message each — Claude Code's SendMessage by its peer name (a ccdash
-  ref is not a SendMessage address) or tell_session; adopt_session / release_session change
-  whose child a session is. You can't answer a child's approval or question: tell the
-  operator its url.
+  you the parent; my_sessions shows your children in one call; adopt_session /
+  release_session change whose child one is. You can't answer a child's approval or question:
+  tell the operator its url.
 - stop_session, resume_session, schedule_restart (the collector, once idle), update_ccdash
   (any host): only when the operator asked, and tell them; never stop your own session.`)
 	} else {

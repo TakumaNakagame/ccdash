@@ -12,8 +12,11 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/TakumaNakagame/ccdash/internal/usage"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -144,6 +147,45 @@ type Tell struct {
 	Text        string `json:"text"`
 	FromSession string `json:"from_session"`
 	FromRef     string `json:"from_ref,omitempty"`
+	// UID is the sender's id for the message: the receiving collector takes
+	// one sent twice (its answer got lost) only once.
+	UID string `json:"uid,omitempty"`
+}
+
+// Outgoing is a message for the outbox of this machine's collector
+// (Store.QueueOut): the target's machine can't be reached now.
+type Outgoing struct {
+	Tell
+	ToRef     string `json:"to_ref,omitempty"`
+	ToSession string `json:"to_session,omitempty"`
+	ToHost    string `json:"to_host,omitempty"`
+}
+
+// Mail is what Store.TakeMail collects for a session: messages nobody could
+// type into it, as claude is to read them, and its own that never arrived.
+type Mail struct {
+	Messages []string           `json:"messages"`
+	Failed   []model.OutMessage `json:"failed"`
+}
+
+// StatusError is a collector's or the hub's answer with a non-2xx status.
+type StatusError struct {
+	Code int
+	Msg  string
+}
+
+func (e *StatusError) Error() string { return e.Msg }
+
+// Unreachable reports an error that says nothing about the request itself:
+// no answer at all, or a gateway / unavailable status (the hub's "device is
+// offline"). The same call may work later.
+func Unreachable(err error) bool {
+	var se *StatusError
+	if errors.As(err, &se) {
+		return se.Code >= 500 && se.Code != http.StatusInternalServerError && se.Code != http.StatusNotImplemented
+	}
+	var ue *url.Error
+	return errors.As(err, &ue)
 }
 
 // Told is the receiving collector's answer: State is model.MessageTyped
@@ -332,6 +374,12 @@ type Store interface {
 	// approval or a dialog — and keeps it queued until then. Over HTTP
 	// even for Local: the inbox and the PTYs live in the collector.
 	TellSession(ctx context.Context, sessionID string, t Tell) (Told, error)
+	// QueueOut leaves a message for a session on a machine that can't be
+	// reached with this machine's collector, which sends it later.
+	QueueOut(ctx context.Context, m Outgoing) error
+	// TakeMail collects what waits for a session that ccdash can't type
+	// into, and its own messages that will never arrive.
+	TakeMail(ctx context.Context, sessionID string) (Mail, error)
 	// Peers maps the session id of each claude running on the collector's
 	// machine to the name Claude Code's SendMessage reaches it by. Read
 	// from the live ~/.claude/sessions files, never stored.

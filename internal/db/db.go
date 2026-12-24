@@ -129,6 +129,25 @@ func (d *DB) migrate() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_pending ON messages(delivered_at) WHERE delivered_at IS NULL`,
+		// Messages to a session on a machine that couldn't be reached
+		// (outbox.go): sent by the collector once it can. Never deleted by
+		// code.
+		`CREATE TABLE IF NOT EXISTS outbox (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			uid TEXT NOT NULL,
+			from_session TEXT NOT NULL,
+			from_ref TEXT NOT NULL DEFAULT '',
+			to_ref TEXT NOT NULL DEFAULT '',
+			to_session TEXT NOT NULL DEFAULT '',
+			to_host TEXT NOT NULL DEFAULT '',
+			text TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			done_at INTEGER,
+			state TEXT NOT NULL DEFAULT '',
+			error TEXT NOT NULL DEFAULT '',
+			told_at INTEGER
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox(from_session) WHERE state = ''`,
 		// Outside senders (senders.go, docs/decisions/0013): who may type
 		// into a hosted session as the operator, and what each one typed.
 		// Only the token's hash is kept. Never deleted by code but by
@@ -225,6 +244,7 @@ func (d *DB) migrate() error {
 		`ALTER TABLE senders ADD COLUMN children_seen_at INTEGER`,
 		`ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN base_dir TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE messages ADD COLUMN uid TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := d.sql.Exec(alter); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("migrate alter: %w", err)
@@ -612,7 +632,12 @@ func (d *DB) ListSessions(ctx context.Context, archived bool) ([]model.Session, 
 		return nil, err
 	}
 	rows.Close()
+	waiting, err := d.undelivered(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
+		out[i].Undelivered = waiting[out[i].SessionID]
 		if err := d.fillWork(ctx, &out[i]); err != nil {
 			return nil, err
 		}

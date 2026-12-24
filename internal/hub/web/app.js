@@ -640,6 +640,12 @@ function waitChip(s) {
   return h("span", { class: "chip wait " + s.wait, title: s.wait_note || "" }, WAIT_LABEL[s.wait]);
 }
 
+// undeliveredChip: messages between sessions still on their way, to this
+// one or from it (docs/decisions/0021).
+function undeliveredChip(s) {
+  return s.undelivered ? h("span", { class: "chip pend", title: T("届くのを待っている伝言があります（メニューの「依頼」で読めます）") }, T("未配達 {0}", s.undelivered)) : null;
+}
+
 function boardCard(c) {
   const s = c.session;
   const declared = waitDeclared(s) && s.attention !== "needs_you" ? WAIT_LABEL[s.wait] + (s.wait_note ? ": " + s.wait_note : "") : "";
@@ -2377,6 +2383,8 @@ function sessionRow(id, s, live, info, showGroup, sel = null, brief = null, host
   if (live) chips.push(h("span", { class: "chip live", title: T("ccdash 上で動いています（チャットから操作できます）") }, "live"));
   const wc = waitChip(s);
   if (wc && (s.attention === "needs_you" || !WAIT_LABEL_NEEDS[s.wait])) chips.push(wc);
+  const uc = undeliveredChip(s);
+  if (uc) chips.push(uc);
   if (s.attention === "needs_you") { if (!wc) chips.push(h("span", { class: "chip pend", title: tr(s.attention_reason) }, T("要対応"))); }
   else if (s.attention === "done") chips.push(h("span", { class: "chip done" }, T("未確認")));
   if (s.account && s.account !== "default") chips.unshift(h("span", { class: "chip" }, s.account));
@@ -6477,7 +6485,7 @@ function inboxPage() {
 // when it started it (the caller's own text, then the operator's notes
 // ccdash appended: own_len / notes) — and the messages other sessions sent
 // it through tell_session, with who sent them.
-const BRIEF_NOTE = { common: T("共通の注意"), project: T("プロジェクトの注意") };
+const BRIEF_NOTE = { common: T("共通の注意"), project: T("プロジェクトの注意"), workdir: T("作業フォルダ"), parent: T("親セッションへの連絡") };
 function briefParts(b) {
   const text = b.text || "";
   if (!b.own_len || !(b.notes || []).length) return { own: text, notes: "" };
@@ -6487,13 +6495,14 @@ function briefParts(b) {
   const dec = new TextDecoder();
   return { own: dec.decode(bytes.slice(0, b.own_len)).replace(/\s+$/, ""), notes: dec.decode(bytes.slice(b.own_len)).trim() };
 }
-// loadBrief: { briefs, messages } of a session, or null when there is
+// loadBrief: { briefs, messages, sent } of a session, or null when there is
 // nothing to show (none kept, or a collector from before briefs).
 async function loadBrief(id, sid) {
   const r = await dev(id).get(`/api/sessions/${encodeURIComponent(sid)}/brief?messages=1`).catch(() => null);
   const briefs = Array.isArray(r) ? r : r?.briefs || [];
   const messages = Array.isArray(r) ? [] : r?.messages || [];
-  return briefs.length || messages.length ? { briefs, messages } : null;
+  const sent = Array.isArray(r) ? [] : r?.sent || []; // only what couldn't go out at once
+  return briefs.length || messages.length || sent.length ? { briefs, messages, sent } : null;
 }
 function briefDialog(s, id, data) {
   const when = (t) => (t && new Date(t).getFullYear() > 2000 ? new Date(t).toLocaleString() : "");
@@ -6516,6 +6525,16 @@ function briefDialog(s, id, data) {
         const state = when(m.delivered_at) ? T("{0} に届いた", when(m.delivered_at)) : T("まだ届いていません（手すきになったら届きます）");
         body.append(h("div", { class: "brief-item" },
           h("div", { class: "muted small" }, T("{0} から", from) + " · " + when(m.created_at) + " · " + state),
+          h("pre", { class: "brief-text" }, m.text)));
+      }
+    }
+    if (data.sent.length) {
+      body.append(h("h2", {}, T("すぐに送れなかった伝言 {0}", data.sent.length)));
+      for (const m of data.sent) {
+        const to = m.to_ref === "parent" ? T("親セッション") : m.to_ref || T("不明なセッション");
+        const state = m.state === "sent" ? T("{0} に送った", when(m.done_at)) : m.state === "failed" ? T("届かなかった: {0}", m.error || "") : T("送信待ち（相手の端末につながったら送ります）");
+        body.append(h("div", { class: "brief-item" },
+          h("div", { class: "muted small" }, T("{0} へ", to) + " · " + when(m.created_at) + " · " + state),
           h("pre", { class: "brief-text" }, m.text)));
       }
     }

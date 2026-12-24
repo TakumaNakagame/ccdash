@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -55,6 +56,26 @@ func NewFleet(hubURL, deviceToken string) *Fleet {
 	}
 }
 
+// unreachable marks an error that may be over later: the hub or the other
+// machine doesn't answer, or this one isn't joined to a hub (yet). A
+// message for a session there can wait in the outbox (tellSession).
+type unreachable struct {
+	error
+	notJoined bool
+}
+
+func (u unreachable) Unwrap() error { return u.error }
+
+// canWait reports whether err is such an error; notJoined tells a machine
+// without a hub apart.
+func canWait(err error) (ok, notJoined bool) {
+	var u unreachable
+	if errors.As(err, &u) {
+		return true, u.notJoined
+	}
+	return store.Unreachable(err), false
+}
+
 type hubDevice struct {
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
@@ -77,7 +98,7 @@ func (f *Fleet) get(ctx context.Context, path string, out any) error {
 	req.Header.Set("Authorization", "Bearer "+f.token)
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("the hub is unreachable: %w", err)
+		return unreachable{error: fmt.Errorf("the hub is unreachable: %w", err)}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -91,7 +112,11 @@ func (f *Fleet) get(ctx context.Context, path string, out any) error {
 		case http.StatusNotFound:
 			return fmt.Errorf("the hub is too old for multi-host (update ccdash hub)")
 		}
-		return fmt.Errorf("hub %s: %s: %s", path, resp.Status, msg)
+		err := fmt.Errorf("hub %s: %s: %s", path, resp.Status, msg)
+		if resp.StatusCode >= 502 {
+			return unreachable{error: err}
+		}
+		return err
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
@@ -161,6 +186,25 @@ func (f *Fleet) attachOn(ctx context.Context, id string) (bool, error) {
 		return false, err
 	}
 	return info.AttachEnabled, nil
+}
+
+// WithRejoin lets a server that started before this machine joined a hub
+// find the hub later: join is asked on tool calls until it returns one.
+func (s *Server) WithRejoin(join func() (*Fleet, string)) *Server {
+	s.rejoin = join
+	return s
+}
+
+func (s *Server) tryJoin() {
+	if s.fleet != nil || s.rejoin == nil {
+		return
+	}
+	if f, hubURL := s.rejoin(); f != nil {
+		s.fleet = f
+		if s.hubURL == "" {
+			s.hubURL = hubURL
+		}
+	}
 }
 
 // WithFleet turns on the multi-host tools.
@@ -237,7 +281,7 @@ func (s *Server) selfHost(ctx context.Context) host {
 // multiHost reports whether other hosts are reachable (and why not).
 func (s *Server) multiHost(ctx context.Context) (bool, error) {
 	if s.fleet == nil {
-		return false, fmt.Errorf("this ccdash isn't joined to a hub (`ccdash hub join`), so only this machine's sessions are reachable")
+		return false, unreachable{fmt.Errorf("this ccdash isn't joined to a hub (`ccdash hub join`), so only this machine's sessions are reachable"), true}
 	}
 	if _, err := s.fleet.Self(ctx); err != nil {
 		return false, err
@@ -295,7 +339,7 @@ func (s *Server) hostNamed(ctx context.Context, name string) (host, error) {
 				if !d.LastSeen.IsZero() {
 					seen = "last seen " + ago(s.now().Sub(d.LastSeen))
 				}
-				return host{}, fmt.Errorf("host %q is offline (%s); its collector isn't connected to the hub", d.Name, seen)
+				return host{}, unreachable{error: fmt.Errorf("host %q is offline (%s); its collector isn't connected to the hub", d.Name, seen)}
 			}
 			return host{name: d.Name, id: d.ID, st: s.fleet.storeFor(d.ID), ver: d.Version, letter: d.Letter}, nil
 		}

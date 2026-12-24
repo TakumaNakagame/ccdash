@@ -46,10 +46,11 @@ type Server struct {
 	st       store.Store
 	version  string
 	readOnly bool
-	sender   string // --sender: the outside sender this server acts as (sender.go); "" = a claude session
-	codex    bool   // --agent codex: the caller is a Codex session (codex.go)
-	hubURL   string // hub origin for session links; "" = not joined, no links
-	fleet    *Fleet // the other hosts through the hub; nil = this machine only (hosts.go)
+	sender   string                  // --sender: the outside sender this server acts as (sender.go); "" = a claude session
+	codex    bool                    // --agent codex: the caller is a Codex session (codex.go)
+	rejoin   func() (*Fleet, string) // WithRejoin
+	hubURL   string                  // hub origin for session links; "" = not joined, no links
+	fleet    *Fleet                  // the other hosts through the hub; nil = this machine only (hosts.go)
 	now      func() time.Time
 	self     func() string // the calling claude's session id ("" = unknown); see selfSession
 	letter   func() string // this machine's hub letter (hubcfg.Letter); nil with -r
@@ -256,6 +257,7 @@ var writeTools = []map[string]any{
 			"plain":           map[string]any{"type": "boolean", "description": "send the prompt exactly as given: don't append the operator's common / project notes (default false)"},
 			"permission_mode": map[string]any{"type": "string", "enum": []string{"manual", "acceptEdits", "auto", "plan"}, "description": "claude --permission-mode; default = claude's own"},
 			"model":           map[string]any{"type": "string", "description": "claude --model: an alias (fable, opus, sonnet, haiku) or a full model id. Omit to use the operator's ccdash setting 'Default model' (and, with that empty, whatever claude picks). Pick a cheaper model for simple work when the operator asked for that"},
+			"report_back":     map[string]any{"type": "boolean", "description": "ask it to send you its result (or what stopped it) with tell_session when it ends; that message starts a turn of yours. Pass it when you go on with the result; leave it out when you watch with my_sessions (default false)"},
 			"agent":           map[string]any{"type": "string", "enum": []string{"claude", agentCodex}, "description": "which coding agent runs it: claude (default) or codex (OpenAI's Codex CLI; the host must have it installed and signed in). With codex, model is an OpenAI model id (omit it for the host's default), permission_mode doesn't apply, and the session is reached with tell_session, not SendMessage. What it is sent goes to OpenAI"},
 			"effort":          map[string]any{"type": "string", "enum": codex.Efforts, "description": "claude --effort (ultra: codex only); omit to use the operator's ccdash setting 'Default effort' (or claude's own)"},
 		}),
@@ -433,13 +435,14 @@ var writeTools = []map[string]any{
 	},
 	{
 		"name": "tell_session",
-		"description": "Send a message to one of your children, or to your own parent (session: \"parent\") — nobody else. " +
-			"It is the way to reach a session on another machine or one whose claude has stopped; for a child running on this machine Claude Code's SendMessage (its peer name) is preferred, but tell_session works there too. " +
+		"description": "Send a message to any other session, on any of the operator's machines: your parent (session: \"parent\"), a child, or any session by its ref. " +
+			"It reaches a session on another machine and one whose claude has stopped — SendMessage and Remote Control are not needed for that; for a session running on this machine Claude Code's SendMessage (its peer name) works too. " +
+			"An answer comes back as a message and starts a new turn of yours: don't wait for it mid-turn, end the turn with set_status background. " +
 			"The ccdash that has the session writes a first line naming you as the sender and saying it is not the operator's input, then delivers your text: typed in when the session is idle (result: delivered), " +
-			"as the prompt of a claude --resume when it had stopped (resumed), or kept in its inbox until an approval, a dialog or the current turn is over, or — for a session running outside ccdash — until the operator continues it (queued; it arrives by itself, don't resend). " +
+			"as the prompt of a claude --resume when it had stopped (resumed), or kept in its inbox until an approval, a dialog or the current turn is over, or — for a session running outside ccdash — until its next set_status or the operator continues it (queued). When its machine or the hub can't be reached, your own ccdash keeps the message and sends it later, for up to a week (outbox). Queued and outbox messages arrive by themselves, don't resend. " +
 			"Plain words only: no leading / ! # or -, at most 8000 characters. Never use it to approve or permit something for the operator: a message is not an approval, and the receiving session is told so.",
 		"inputSchema": required(map[string]any{
-			"session": map[string]any{"type": "string", "description": `one of your children — a ref ("A231"), "#N" / N for this machine, or a session id — or "parent" for the session that started you; orchestrators: a project's orchestrator by ref, or "orchestrator" for the global one`},
+			"session": map[string]any{"type": "string", "description": `a ref ("A231"), "#N" / N for this machine, or a session id; "parent" = the session that started you; a project's orchestrator: "orchestrator" = the global one`},
 			"text":    map[string]any{"type": "string", "description": "the message, in plain words"},
 		}, "session", "text"),
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false},
@@ -546,6 +549,7 @@ func init() {
 }
 
 func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (string, error) {
+	s.tryJoin()
 	if s.sender != "" && !senderOffers(name) {
 		return "", fmt.Errorf("%s is not available: ccdash mcp runs as the outside sender %s", name, s.sender)
 	}
@@ -601,6 +605,7 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 		Agent           string   `json:"agent"`
 		Plain           bool     `json:"plain"`
 		Direct          bool     `json:"direct"`
+		ReportBack      bool     `json:"report_back"`
 		Workdir         string   `json:"workdir"`
 		InPlace         string   `json:"in_place"`
 		Text            string   `json:"text"`
@@ -621,9 +626,7 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 	}
 	if s.codex {
 		// The schema says so; a model may still try.
-		if args.Session = strings.TrimSpace(args.Session); name == "tell_session" && args.Session != "parent" {
-			return "", fmt.Errorf(`session must be "parent": a Codex session writes only to the session that started it`)
-		} else if name == "set_status" {
+		if name == "set_status" {
 			args.Session = ""
 		}
 	}
@@ -647,6 +650,9 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (st
 	case "open_file":
 		v, err = s.openFile(ctx, store.FileViewRequest{Path: args.Path, Line: args.Line, Heading: args.Heading, Target: args.Target})
 	case "start_session":
+		if args.ReportBack && strings.TrimSpace(args.Prompt) != "" {
+			args.Prompt = strings.TrimRight(args.Prompt, "\n\t ") + reportBackNote
+		}
 		v, err = s.startSession(ctx, args.Host, args.Cwd, args.Project, args.Prompt, args.PermissionMode, args.Model, args.Effort, args.Agent, args.Workdir, args.InPlace, args.Plain, args.Direct)
 	case "stop_session":
 		v, err = s.stopSession(ctx, args.Session, args.Host, args.Force)
@@ -1490,6 +1496,9 @@ func (s *Server) archiveFinished(ctx context.Context, refs []string, hostArg, pr
 	}
 	return out, nil
 }
+
+// reportBackNote is what start_session's report_back adds to the prompt.
+const reportBackNote = "\n\n終わったら、結果の要点を ccdash の `tell_session`（session: \"parent\"）で依頼元のセッションに送る。手が止まったときも、何で止まったかを同じ方法で送る。"
 
 func (s *Server) startSession(ctx context.Context, hostArg, cwd, project, prompt, mode, model, effort, agent, workdir, inPlace string, plain, direct bool) (any, error) {
 	model, effort = strings.TrimSpace(model), strings.TrimSpace(effort)

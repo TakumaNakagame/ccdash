@@ -383,16 +383,13 @@ func TestStartSessionRouted(t *testing.T) {
 }
 
 // TestTellBetweenOrchestrators: the global orchestrator reaches a project's
-// orchestrator, that one reaches the global one as "orchestrator"; nobody
-// else gains anything.
+// orchestrator, that one reaches the global one as "orchestrator"; that
+// name is the project orchestrators' only.
 func TestTellBetweenOrchestrators(t *testing.T) {
 	s, c := roleServer(t, "orch")
 	call(t, s, "tell_session", `{"session":"#5","text":"docs の依頼です"}`) // not its child
 	if len(c.told) != 1 || c.told[0]["to"] != "dorch" || c.told[0]["from_session"] != "orch" {
 		t.Fatalf("global → project: %v", c.told)
-	}
-	if msg := callErr(t, s, "tell_session", `{"session":"#4","text":"x"}`); !strings.Contains(msg, "neither your child nor your parent") {
-		t.Errorf("global → a worker that is not its child: %s", msg)
 	}
 	if msg := callErr(t, s, "tell_session", `{"session":"orchestrator","text":"x"}`); !strings.Contains(msg, "not a project's orchestrator") {
 		t.Errorf(`"orchestrator" from the global one: %s`, msg)
@@ -403,16 +400,13 @@ func TestTellBetweenOrchestrators(t *testing.T) {
 	if len(c.told) != 1 || c.told[0]["to"] != "orch" || !strings.Contains(raw, `"to": "#1"`) {
 		t.Fatalf("project → global: %v %s", c.told, raw)
 	}
-	if msg := callErr(t, s, "tell_session", `{"session":"#2","text":"x"}`); !strings.Contains(msg, "neither your child nor your parent") {
-		t.Errorf("project orchestrator → another project's: %s", msg)
-	}
 
+	// An ordinary session names one by its ref like any other.
 	s, c = roleServer(t, "else")
-	for _, to := range []string{"#1", "#2", "orchestrator"} {
-		callErr(t, s, "tell_session", `{"session":"`+to+`","text":"x"}`)
-	}
-	if len(c.told) != 0 {
-		t.Errorf("an ordinary session reached an orchestrator: %v", c.told)
+	callErr(t, s, "tell_session", `{"session":"orchestrator","text":"x"}`)
+	call(t, s, "tell_session", `{"session":"#1","text":"x"}`)
+	if len(c.told) != 1 || c.told[0]["to"] != "orch" {
+		t.Errorf("ordinary → orchestrator: %v", c.told)
 	}
 }
 

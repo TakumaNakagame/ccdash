@@ -89,7 +89,16 @@ func (s *Server) handleAPIBrief(w http.ResponseWriter, r *http.Request) {
 	for i := range ms {
 		ms[i].Text = truncate(ms[i].Text, messageClip)
 	}
-	writeOK(w, map[string]any{"briefs": bs, "messages": ms})
+	// Its own messages that couldn't go out at once (outbox.go).
+	sent, err := s.db.SentBy(r.Context(), id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	for i := range sent {
+		sent[i].Text = truncate(sent[i].Text, messageClip)
+	}
+	writeOK(w, map[string]any{"briefs": bs, "messages": ms, "sent": sent})
 }
 
 // handleAPIPeers maps the running claudes' session ids to the name Claude
