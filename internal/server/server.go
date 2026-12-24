@@ -86,12 +86,12 @@ type Server struct {
 	// a session last got a message, msgHold when it was resumed with one
 	// (nothing more until that turn is over), msgRetry when a failed resume
 	// may be tried again. senderOnPeer asks another host, through the hub,
-	// for the parent and the role of a session there.
+	// whether it has a session.
 	msgMu        sync.Mutex
 	msgLast      map[string]time.Time
 	msgHold      map[string]time.Time
 	msgRetry     map[string]time.Time
-	senderOnPeer func(ctx context.Context, deviceID, id string) (parent, role string, err error)
+	senderOnPeer func(ctx context.Context, deviceID, id string) (bool, error)
 
 	// login: this machine's Claude Code login and the sign-in the portal
 	// runs (login.go).
@@ -213,6 +213,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/sessions/{id}/children-seen", wrap(s.handleAPIChildrenSeen))
 	s.mux.HandleFunc("GET /api/sessions/{id}/brief", senderRead(s.handleAPIBrief))
 	s.mux.HandleFunc("POST /api/sessions/{id}/message", wrap(s.handleAPIMessage))
+	s.mux.HandleFunc("POST /api/sessions/{id}/mail", wrap(s.handleAPIMail))
+	s.mux.HandleFunc("POST /api/outbox", wrap(s.handleAPIOutbox))
 	s.mux.HandleFunc("GET /api/peers", wrap(s.handleAPIPeers))
 	s.mux.HandleFunc("GET /api/projects", senderRead(s.handleAPIProjects))
 	s.mux.HandleFunc("GET /api/views", senderRead(s.handleAPIViews))
@@ -353,6 +355,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	go s.hubLoop(ctx)
 	go s.attentionLoop(ctx)
 	go s.messageLoop(ctx)
+	go s.outboxLoop(ctx)
 	go s.loginLoop(ctx)
 	go s.connLoop(ctx)
 	go s.updateLoop(ctx)

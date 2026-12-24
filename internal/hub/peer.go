@@ -25,7 +25,7 @@ import (
 // narrow set of device routes (peerDeviceRoute) — never device
 // management, push, prefs, the raw terminal, typing into a session or
 // answering approvals. The one thing a peer may say to a session is a
-// message from its parent or child (tell_session), which the target
+// message from another session (tell_session), which the target
 // collector labels and delivers itself. The target device's own allowlist (hubAllowed, with
 // its attach_enabled gate) still applies on top. See
 // docs/decisions/0007-multihost.md.
@@ -57,7 +57,7 @@ type peerRoute struct {
 // so adopt_session reaches a child on another host), starting / stopping a
 // hosted claude, the (scheduled) collector restart and the person-sized
 // task edits (add, patch, note, order — never sync or import, and only by
-// numeric id), and a message between a parent and a child session. /api/start-info is start_session's question before a start
+// numeric id), and a message from one session to another. /api/start-info is start_session's question before a start
 // that names no directory (the project's, and whether a setup command
 // runs). Deliberately absent: the operator's notes for start_session
 // briefs and a project's directory (/api/brief-common,
@@ -70,10 +70,10 @@ var peerDeviceRoutes = []peerRoute{
 	{"GET", regexp.MustCompile(`^/hub/(info|dirs)$`), false},
 	{"GET", regexp.MustCompile(`^/api/tasks(/[^/]+)?$`), false},
 	{"POST", regexp.MustCompile(`^/api/sessions/[^/]+/(archive|favorite|later|grid|color|title|project|parent|seen)$`), true},
-	// A message from one of the peer's sessions to its child or parent
-	// here (tell_session). Not typing: the target collector writes the
-	// header naming the sender (setPeerHeaders), checks the two sessions
-	// are parent and child, and delivers only when no dialog is up.
+	// A message from one of the peer's sessions to a session here
+	// (tell_session). Not typing: the target collector writes the
+	// header naming the sender (setPeerHeaders), confirms with
+	// the sending device that the session exists, and delivers only when no dialog is up.
 	{"POST", regexp.MustCompile(`^/api/sessions/[^/]+/message$`), true},
 	{"POST", regexp.MustCompile(`^/api/projects/(color|rename|order)$`), true},
 	{"POST", regexp.MustCompile(`^/api/tasks(/order|/[0-9]+(/notes)?)?$`), true},

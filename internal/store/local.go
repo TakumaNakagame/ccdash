@@ -310,6 +310,16 @@ func (l *Local) TellSession(ctx context.Context, sessionID string, t Tell) (Told
 	return out, err
 }
 
+func (l *Local) QueueOut(ctx context.Context, m Outgoing) error {
+	return l.callCollector(ctx, http.MethodPost, "/api/outbox", m, nil)
+}
+
+func (l *Local) TakeMail(ctx context.Context, sessionID string) (Mail, error) {
+	var out Mail
+	err := l.callCollector(ctx, http.MethodPost, sessionPath(sessionID, "mail"), nil, &out)
+	return out, err
+}
+
 // Peers reads the live ~/.claude/sessions files of this machine.
 func (l *Local) Peers(ctx context.Context) (map[string]string, error) {
 	return accounts.Peers(), nil

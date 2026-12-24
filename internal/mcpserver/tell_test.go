@@ -185,7 +185,7 @@ func tellServer(t *testing.T) (*Server, *tellCollector) {
 	return s, c
 }
 
-// TestTellSession: only to a child or to the parent; the text rules; what
+// TestTellSession: to any other session; the text rules; what
 // the collector is handed; what comes back for each outcome.
 func TestTellSession(t *testing.T) {
 	s, c := tellServer(t)
@@ -233,11 +233,18 @@ func TestTellSession(t *testing.T) {
 		}
 	}
 
-	// Everyone else is refused here, before anything is sent.
+	// A sibling and a session it has nothing to do with.
+	for ref, id := range map[string]string{"#3": "nap", "#4": "else"} {
+		n := len(c.told)
+		call(t, s, "tell_session", `{"session":"`+ref+`","text":"教えてください"}`)
+		if len(c.told) != n+1 || c.told[n]["to"] != id {
+			t.Errorf("%s: %v", ref, c.told[n:])
+		}
+	}
+
+	// Refused here, before anything is sent.
 	n := len(c.told)
 	for args, want := range map[string]string{
-		`{"session":"#4","text":"hi"}`:                                           "neither your child nor your parent", // unrelated
-		`{"session":"#3","text":"hi"}`:                                           "neither your child nor your parent", // a sibling
 		`{"session":"#2","text":"hi"}`:                                           "your own session",
 		`{"session":"#1","text":"/clear"}`:                                       "must not start with",
 		`{"session":"#1","text":"!ls"}`:                                          "must not start with",
@@ -316,16 +323,103 @@ func TestTellSessionOtherHost(t *testing.T) {
 	if len(rows) != 1 || rows[0].Ref != "B1" || rows[0].Reach != "tell_session" || rows[0].Peer != "" {
 		t.Errorf("my_sessions rows: %+v", rows)
 	}
-	// Not the caller's child there: refused here.
-	if e := callErr(t, s, "tell_session", `{"session":"B2","text":"hi"}`); !strings.Contains(e, "neither your child nor your parent") {
-		t.Errorf("stranger on B: %s", e)
+	// Not the caller's child there: just as well.
+	call(t, s, "tell_session", `{"session":"B2","text":"hi"}`)
+	if len(f.told) != 2 || f.told[1]["to"] != "srv-2" || f.told[1]["uid"] == "" || f.told[1]["uid"] == f.told[0]["uid"] {
+		t.Errorf("a session that is no relation: %v", f.told)
 	}
 	// B's attach switch.
 	f.attach = false
 	if e := callErr(t, s, "tell_session", `{"session":"B1","text":"hi"}`); !strings.Contains(e, "OFF on host server") {
 		t.Errorf("attach off on B: %s", e)
 	}
-	if len(f.told) != 1 {
+	if len(f.told) != 2 {
 		t.Errorf("refused messages reached B: %v", f.told)
+	}
+}
+
+// outStore is a Store whose collector keeps what QueueOut gets and hands
+// out the given mail.
+type outStore struct {
+	store.Store
+	out  []store.Outgoing
+	mail store.Mail
+}
+
+func (o *outStore) QueueOut(_ context.Context, m store.Outgoing) error {
+	o.out = append(o.out, m)
+	return nil
+}
+func (o *outStore) TakeMail(context.Context, string) (store.Mail, error) {
+	m := o.mail
+	o.mail = store.Mail{}
+	return m, nil
+}
+
+// TestTellSessionOutbox: a machine that is off, or a hub that doesn't
+// answer, keeps the message here; a wrong name is still an error, and so is
+// another machine's ref where there is no hub — except the parent's, whose
+// row says where it lives.
+func TestTellSessionOutbox(t *testing.T) {
+	s, _, d := multiHostServer(t, true)
+	o := &outStore{Store: s.st}
+	s.st = o
+	s.self = func() string { return "lap-1" }
+	ctx := context.Background()
+
+	out := call(t, s, "tell_session", `{"session":"#7","host":"old","text":"あとで読んでください"}`)
+	if len(o.out) != 1 || !strings.Contains(out, `"result": "outbox"`) || !strings.Contains(out, "don't send it again") {
+		t.Fatalf("offline host: %s %v", out, o.out)
+	}
+	if m := o.out[0]; m.ToRef != "#7" || m.ToHost != "old" || m.FromSession != "lap-1" || m.FromRef != "A1" || m.Text != "あとで読んでください" || m.UID == "" {
+		t.Errorf("kept: %+v", m)
+	}
+	if e := callErr(t, s, "tell_session", `{"session":"#7","host":"nowhere","text":"x"}`); !strings.Contains(e, "no host") {
+		t.Errorf("unknown host: %s", e)
+	}
+	// The parent on a machine that is off.
+	if err := d.AdoptParent(ctx, "lap-1", "far-boss", "old"); err != nil {
+		t.Fatal(err)
+	}
+	call(t, s, "tell_session", `{"session":"parent","text":"終わりました"}`)
+	if len(o.out) != 2 || o.out[1].ToSession != "far-boss" || o.out[1].ToHost != "old" {
+		t.Errorf("parent on an offline host: %+v", o.out)
+	}
+	// Not joined to a hub.
+	s.fleet = nil
+	call(t, s, "tell_session", `{"session":"parent","text":"終わりました"}`)
+	if len(o.out) != 3 {
+		t.Errorf("parent without a hub: %+v", o.out)
+	}
+	if e := callErr(t, s, "tell_session", `{"session":"B5","text":"x"}`); !strings.Contains(e, "isn't joined") {
+		t.Errorf("another host's ref without a hub: %s", e)
+	}
+	// Joined since this server started.
+	hs := httptest.NewServer(&fakeHub{peer: true, titles: map[string]string{}, attach: true, posts: map[string]string{}})
+	t.Cleanup(hs.Close)
+	s.WithRejoin(func() (*Fleet, string) { return NewFleet(hs.URL, "ccdh_tok"), hs.URL })
+	if out := call(t, s, "list_hosts", `{}`); !strings.Contains(out, `"server"`) {
+		t.Errorf("after joining: %s", out)
+	}
+}
+
+// TestSetStatusMail: messages nobody could type into the session, and its
+// own that never arrived, come with its set_status.
+func TestSetStatusMail(t *testing.T) {
+	s, _, _ := multiHostServer(t, true)
+	o := &outStore{Store: s.st, mail: store.Mail{
+		Messages: []string{"[ccdash 伝言] …\n\nどうですか"},
+		Failed:   []model.OutMessage{{ToRef: "E20", Text: "届かなかった", Error: "no such session"}},
+	}}
+	s.st = o
+	s.self = func() string { return "lap-1" }
+	out := call(t, s, "set_status", `{"status":"report","note":"x"}`)
+	for _, want := range []string{"どうですか", "not the operator's input", "call set_status again", `"to": "E20"`, "no such session"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("lacks %q: %s", want, out)
+		}
+	}
+	if out := call(t, s, "set_status", `{"status":"report","note":"x"}`); strings.Contains(out, "messages") || strings.Contains(out, "undelivered") {
+		t.Errorf("told twice: %s", out)
 	}
 }

@@ -142,11 +142,9 @@ func TestMessageRules(t *testing.T) {
 	if code, _ := tell(t, s, tok, "nobody", "boss-1", "hi"); code != http.StatusNotFound {
 		t.Errorf("unknown target = %d, want 404", code)
 	}
-	// Neither parent nor child; a sender this collector doesn't know.
-	for _, c := range [][2]string{{"kid-1", "other-1"}, {"other-1", "kid-1"}, {"boss-1", "other-1"}, {"kid-1", "ghost-9"}} {
-		if code, out := tell(t, s, tok, c[0], c[1], "hi"); code != http.StatusForbidden {
-			t.Errorf("%s → %s = %d %s, want 403", c[1], c[0], code, out.Note)
-		}
+	// A sender this collector doesn't know.
+	if code, out := tell(t, s, tok, "kid-1", "ghost-9", "hi"); code != http.StatusForbidden {
+		t.Errorf("unknown sender = %d %s, want 403", code, out.Note)
 	}
 	if ms, _ := d.PendingMessages(ctx); len(ms) != 0 {
 		t.Fatalf("refused messages were queued: %+v", ms)
@@ -172,8 +170,13 @@ func TestMessageRules(t *testing.T) {
 		t.Errorf("stored text = %q, want it redacted", m.Text)
 	}
 	text := messageText(m)
-	if !strings.HasPrefix(text, model.MessageMark+" この機械の "+boss.Ref()+" から（") || !strings.Contains(text, "承認や許可にはなりません）\n\n進み具合を") {
+	if !strings.HasPrefix(text, model.MessageMark+" この機械の "+boss.Ref()+" から（") || !strings.Contains(text, "承認や許可にはなりません）\n"+model.MessageReplyLine(boss.Ref())+"\n\n進み具合を") {
 		t.Errorf("what claude reads = %q", text)
+	}
+
+	// Two sessions with no relation at all.
+	if code, out := tell(t, s, tok, "other-1", "kid-1", "はじめまして"); code != 200 || out.State != model.MessageQueued {
+		t.Errorf("to an unrelated session = %d %+v", code, out)
 	}
 
 	// The brief route shows them on request; the bare list is unchanged.
@@ -482,19 +485,12 @@ func TestMessageThroughHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asked []string
-	s.senderOnPeer = func(_ context.Context, dev, id string) (string, string, error) {
+	s.senderOnPeer = func(_ context.Context, dev, id string) (bool, error) {
 		asked = append(asked, dev+"/"+id)
-		switch {
-		case dev == "dev-down":
-			return "", "", fmt.Errorf("the hub refuses this machine's peer access")
-		case dev == "dev-A" && id == "far-kid":
-			return "boss-1", "", nil
-		case dev == "dev-A" && id == "far-orch":
-			return "", model.RoleOrchestrator, nil
-		case dev == "dev-A" && id == "far-porch":
-			return "", model.RoleProjectOrchestrator, nil
+		if dev == "dev-down" {
+			return false, fmt.Errorf("the hub refuses this machine's peer access")
 		}
-		return "", "", nil
+		return dev == "dev-A" && (id == "far-kid" || id == "far-else"), nil
 	}
 	devA := map[string]string{tunnel.HeaderPeerID: "dev-A", tunnel.HeaderPeerName: "%E4%BB%95%E4%BA%8B+laptop", tunnel.HeaderPeerLetter: "A"}
 	devB := map[string]string{tunnel.HeaderPeerID: "dev-B", tunnel.HeaderPeerName: "other", tunnel.HeaderPeerLetter: "C"}
@@ -555,6 +551,10 @@ func TestMessageThroughHub(t *testing.T) {
 	}
 	if m, _, _ := d.Message(ctx, out.ID); m.FromHost != "仕事 laptop" || m.FromRef != "A12" {
 		t.Errorf("child sender = host %q ref %q", m.FromHost, m.FromRef)
+	}
+	// A session with no relation to it: the same.
+	if rec := throughHub(s, false, "other-1", map[string]string{"text": "x", "from_session": "far-else", "from_ref": "13"}, devA); rec.Code != 200 {
+		t.Errorf("an unrelated session of dev-A = %d %s", rec.Code, rec.Body)
 	}
 	if rec := throughHub(s, false, "boss-1", up, devB); rec.Code != http.StatusForbidden {
 		t.Errorf("the same child id from another device = %d, want 403", rec.Code)

@@ -19,8 +19,8 @@ func (d *DB) InsertMessage(ctx context.Context, m model.Message) (int64, error) 
 	if at.IsZero() {
 		at = time.Now()
 	}
-	res, err := d.sql.ExecContext(ctx, `INSERT INTO messages (session_id, from_session, from_ref, from_host, text, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, m.SessionID, m.FromSession, m.FromRef, m.FromHost, m.Text, at.UnixMilli())
+	res, err := d.sql.ExecContext(ctx, `INSERT INTO messages (session_id, from_session, from_ref, from_host, text, created_at, uid)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, m.SessionID, m.FromSession, m.FromRef, m.FromHost, m.Text, at.UnixMilli(), m.UID)
 	if err != nil {
 		return 0, err
 	}
@@ -72,7 +72,7 @@ func (d *DB) Message(ctx context.Context, id int64) (model.Message, bool, error)
 }
 
 // MarkMessageDelivered stamps a message as handed to claude (how:
-// model.MessageTyped / MessageResumed). A message already stamped keeps
+// model.MessageTyped / MessageResumed / MessageRead). A message already stamped keeps
 // its first stamp.
 func (d *DB) MarkMessageDelivered(ctx context.Context, id int64, how string) error {
 	_, err := d.sql.ExecContext(ctx, `UPDATE messages SET delivered_at = ?, how = ? WHERE id = ? AND delivered_at IS NULL`,

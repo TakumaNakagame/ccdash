@@ -2,6 +2,8 @@ package mcpserver
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"sort"
@@ -559,12 +561,13 @@ func (s *Server) releaseSession(ctx context.Context, ref, hostArg string) (any, 
 	return map[string]any{"released": l.ref()}, nil
 }
 
-// tellSession is the tell_session tool: a message from the caller to one of
-// its children or to its own parent — or between the global orchestrator
-// and a project's orchestrator — handed to the collector that has the
-// target (store.TellSession). That collector checks the relation again,
-// writes the header line naming the sender and decides when the text
-// reaches claude — this side only refuses early what it would refuse.
+// tellSession is the tell_session tool: a message from the caller to any
+// other session (docs/decisions/0021), handed to the collector that has
+// the target (store.TellSession). That collector establishes who the
+// sender is, writes the header line naming it and decides when the text
+// reaches claude. When the target's machine can't be reached, this
+// machine's collector keeps the message and sends it later. An outside
+// sender (--sender) writes only to the sessions it started.
 func (s *Server) tellSession(ctx context.Context, ref, hostArg, text string) (any, error) {
 	self, err := s.caller("tell_session")
 	if err != nil {
@@ -576,9 +579,13 @@ func (s *Server) tellSession(ctx context.Context, ref, hostArg, text string) (an
 	}
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return nil, fmt.Errorf(`session is required: one of your children, or "parent"`)
+		return nil, fmt.Errorf(`session is required: a session's ref, or "parent"`)
 	}
 	me, meErr := s.callerRow(ctx, self)
+	t := store.Tell{Text: text, FromSession: self, UID: messageUID()}
+	if meErr == nil && s.sender == "" {
+		t.FromRef = (located{x: me, h: s.selfHost(ctx)}).ref()
+	}
 	var l located
 	if s.sender != "" && (strings.EqualFold(ref, "orchestrator") || strings.EqualFold(ref, "parent")) {
 		return nil, fmt.Errorf("session must be one of the sessions you started (my_sessions lists them)")
@@ -599,42 +606,54 @@ func (s *Server) tellSession(ctx context.Context, ref, hostArg, text string) (an
 			return nil, fmt.Errorf("can't look up your own session to find its parent: %w", meErr)
 		}
 		if me.Parent == "" {
-			return nil, fmt.Errorf("this session has no parent (it was not started by another session's start_session, nor adopted)")
+			return nil, fmt.Errorf("this session has no parent (it was not started by another session's start_session, nor adopted); name a session by its ref instead")
+		}
+		if snd := model.SenderOfParent(me.Parent); snd != "" {
+			return nil, fmt.Errorf("the outside sender %s started this session; it reads your final reply by itself and takes no messages", snd)
+		}
+		if me.ParentHost != "" {
+			// The row says which machine: a parent there can be waited for.
+			if _, err := s.hostNamed(ctx, me.ParentHost); err != nil {
+				if ok, _ := canWait(err); ok {
+					return s.queueOut(ctx, store.Outgoing{Tell: t, ToRef: "parent", ToSession: me.Parent, ToHost: me.ParentHost}, err)
+				}
+			}
 		}
 		if l, err = s.locate(ctx, me.Parent, ""); err != nil {
 			return nil, fmt.Errorf("your parent session can't be reached from here: %w", err)
 		}
 	} else if l, err = s.locate(ctx, ref, hostArg); err != nil {
+		if ok, notJoined := canWait(err); ok && !notJoined && s.sender == "" {
+			return s.queueOut(ctx, store.Outgoing{Tell: t, ToRef: ref, ToHost: strings.TrimSpace(hostArg)}, err)
+		}
 		return nil, err
 	}
 	x, name := l.x, l.ref()
-	switch {
-	case x.SessionID == self:
+	if x.SessionID == self {
 		return nil, fmt.Errorf("%s is your own session", name)
-	case x.Parent == self: // a child
-	case meErr == nil && me.Parent == x.SessionID: // the parent
-	case meErr == nil && me.Role == model.RoleOrchestrator && x.Role == model.RoleProjectOrchestrator: // a project's orchestrator
-	case meErr == nil && me.Role == model.RoleProjectOrchestrator && x.Role == model.RoleOrchestrator: // the global orchestrator
-	default:
-		return nil, fmt.Errorf("%s is neither your child nor your parent: tell_session only carries messages between a session and the sessions it started or adopted (my_sessions lists yours), and between the global orchestrator and a project's orchestrator. The operator talks to any other session themselves", name)
+	}
+	if s.sender != "" && x.Parent != self {
+		return nil, fmt.Errorf("%s was not started by you: a sender messages only the sessions it started (my_sessions lists them)", name)
 	}
 	if err := s.attachOn(ctx, l.h, "messaging sessions"); err != nil {
 		return nil, err
 	}
-	fromRef := ""
-	if meErr == nil && s.sender == "" {
-		fromRef = (located{x: me, h: s.selfHost(ctx)}).ref()
-	}
-	told, err := l.h.st.TellSession(ctx, x.SessionID, store.Tell{Text: text, FromSession: self, FromRef: fromRef})
+	told, err := l.h.st.TellSession(ctx, x.SessionID, t)
 	if err != nil {
+		if ok, _ := canWait(err); ok && !l.h.self && s.sender == "" {
+			return s.queueOut(ctx, store.Outgoing{Tell: t, ToRef: name, ToSession: x.SessionID, ToHost: l.h.id}, err)
+		}
+		if strings.Contains(err.Error(), "neither this session's parent nor its child") {
+			err = fmt.Errorf("%w (host %s runs ccdash %s, which only takes messages between parent and child — update ccdash there)", err, hostLabel(l.h), l.h.ver)
+		}
 		return nil, fmt.Errorf("tell %s: %w", name, l.h.explain(err))
 	}
 	out := map[string]any{"result": told.State, "to": name}
 	switch told.State {
 	case model.MessageTyped:
-		out["note"] = "typed into the running session, under a line that names you as the sender and says it is not the operator's input. Its answer, if any, shows in its conversation (my_sessions / get_session)"
+		out["note"] = "typed into the running session, under a line that names you as the sender and says it is not the operator's input. "
 	case model.MessageResumed:
-		out["note"] = "the session had stopped: ccdash resumed it (claude --resume) with your message, under a line that names you as the sender, as its prompt"
+		out["note"] = "the session had stopped: ccdash resumed it (claude --resume) with your message, under a line that names you as the sender, as its prompt. "
 	default:
 		out["result"] = model.MessageQueued
 		out["note"] = "kept in the inbox of the session's ccdash, which delivers it by itself — don't send it again"
@@ -642,14 +661,41 @@ func (s *Server) tellSession(ctx context.Context, ref, hostArg, text string) (an
 			out["note"] = out["note"].(string) + ": " + told.Note
 		}
 	}
-	if p := peerOf(s.peers(ctx), l); p != "" {
+	if told.State == model.MessageTyped || told.State == model.MessageResumed {
+		if s.sender != "" || s.codex {
+			out["note"] = out["note"].(string) + "Its answer, if any, shows in its conversation"
+		} else {
+			out["note"] = out["note"].(string) + "An answer with tell_session arrives as a message and starts your next turn; its reply also shows in its conversation (my_sessions / get_session)"
+		}
+	}
+	// A session's name says what it is about: not for Codex (OpenAI).
+	if p := peerOf(s.peers(ctx), l); p != "" && !s.codex {
 		out["peer"] = p
-		out["hint"] = "this session runs on your machine: Claude Code's SendMessage to peer is the preferred way to talk to it (this message was handed over all the same)"
+		out["hint"] = "this session runs on your machine: Claude Code's SendMessage to peer works too (this message was handed over all the same)"
 	}
 	if s.hubURL != "" {
 		out["url"] = s.hubURL + "/s/" + url.PathEscape(x.SessionID)
 	}
 	return out, nil
+}
+
+// queueOut leaves a message with this machine's collector because the
+// target's machine can't be reached (why).
+func (s *Server) queueOut(ctx context.Context, m store.Outgoing, why error) (any, error) {
+	if err := s.st.QueueOut(ctx, m); err != nil {
+		return nil, fmt.Errorf("%w; keeping the message for later failed too: %v", why, err)
+	}
+	return map[string]any{
+		"result": model.MessageOutbox, "to": m.ToRef,
+		"note": "its machine can't be reached now (" + why.Error() + "). Your ccdash keeps the message and sends it by itself once it can, for up to a week — don't send it again. If it can't be delivered, a later set_status of yours says so",
+	}, nil
+}
+
+// messageUID is a fresh id for one message (store.Tell.UID).
+func messageUID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // briefInto adds what the session was asked to do at its start to a

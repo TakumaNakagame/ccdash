@@ -26,10 +26,6 @@ import (
 	"github.com/TakumaNakagame/ccdash/internal/tracing"
 )
 
-// newPTYCommand builds the child for POST /pty/start. A variable so tests
-// can substitute a shell instead of the real claude binary.
-var newPTYCommand = attach.ViaShell
-
 // handlePTY is the single mux entry for all /pty/* routes. It dispatches on
 // method and path suffix so we can share the requireToken middleware wrapper.
 func (s *Server) handlePTY(w http.ResponseWriter, r *http.Request) {

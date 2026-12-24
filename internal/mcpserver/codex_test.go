@@ -48,8 +48,10 @@ func TestCodexMode(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := s.call(ctx, "tell_session", json.RawMessage(`{"session":"2","text":"hi"}`)); err == nil || !strings.Contains(err.Error(), `must be "parent"`) {
-		t.Errorf("tell_session to another session: %v", err)
+	// It may write to a session it knows the ref of; the result says
+	// nothing about what that session is.
+	if out, err := s.call(ctx, "tell_session", json.RawMessage(`{"session":"2","text":"hi"}`)); err != nil || strings.Contains(out, "peer") {
+		t.Errorf("tell_session to another session: %v %s", err, out)
 	}
 	// Naming another session doesn't set that one's status.
 	if _, err := s.call(ctx, "set_status", json.RawMessage(`{"status":"report","note":"done","session":"cl-1"}`)); err != nil {

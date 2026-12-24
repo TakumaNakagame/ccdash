@@ -1,11 +1,12 @@
 package server
 
-// Messages between sessions (docs/decisions/0009-orchestrator.md §4, §13).
+// Messages between sessions (docs/decisions/0009-orchestrator.md §4, §13;
+// who may write to whom: 0021 — any session to any other, on any machine).
 //
 // A session reaches a running session of its own machine with Claude
 // Code's SendMessage; ccdash only supplies the address. This file is for
-// the ones SendMessage can't reach: a child (or parent) on another
-// machine, or one whose claude has stopped. ccdash mcp's tell_session
+// the ones SendMessage can't reach: a session on another machine, or one
+// whose claude has stopped. ccdash mcp's tell_session
 // posts the text to the collector that has the target session, and that
 // collector — not the sender — decides how it reads and when it arrives:
 //
@@ -13,8 +14,9 @@ package server
 //     message is from, and that it is neither the operator's input nor an
 //     approval. Through the hub the sending machine is the one the hub
 //     authenticated (tunnel.HeaderPeerID …), never a field of the body.
-//   - The two sessions must be parent and child (sessions.parent), or the
-//     global orchestrator and a project's orchestrator (sessions.role).
+//   - The sender must be a session that exists on the machine it is said to
+//     be on, and may write to one session messageMax times an hour, so two
+//     sessions answering each other come to a stop.
 //   - It is queued in SQLite (the messages table) and handed to claude
 //     only when that can't be taken for something else: never while an
 //     approval or a dialog is up (the Enter would answer it), never
@@ -64,6 +66,8 @@ var (
 	messageHold = 2 * time.Minute
 	// messageRetry: how long a failed resume waits before the next try.
 	messageRetry = time.Minute
+	// messageMax: messages one session may send another within an hour.
+	messageMax = 20
 )
 
 // messageClip caps a message's text in GET …/brief?messages=1 (bytes).
@@ -87,11 +91,12 @@ type messageReq struct {
 	FromSession string `json:"from_session"`
 	FromRef     string `json:"from_ref"`
 	FromHost    string `json:"from_host"`
+	UID         string `json:"uid"`
 }
 
-// handleAPIMessage takes a message for session {id} from its parent or
-// child, queues it and tries to deliver it at once.
-// POST /api/sessions/{id}/message {"text","from_session","from_ref"}
+// handleAPIMessage takes a message for session {id} from another session,
+// queues it and tries to deliver it at once.
+// POST /api/sessions/{id}/message {"text","from_session","from_ref","uid"}
 // → {"state": "delivered" | "resumed" | "queued", "id", "note"}
 func (s *Server) handleAPIMessage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -130,8 +135,23 @@ func (s *Server) handleAPIMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), code)
 		return
 	}
+	if !messageUID.MatchString(req.UID) {
+		req.UID = ""
+	} else if old, ok, err := s.db.MessageByUID(ctx, id, req.FromSession, req.UID); err == nil && ok {
+		// Sent again because the first answer got lost: taken once.
+		state := old.How
+		if state == "" {
+			state = model.MessageQueued
+		}
+		writeOK(w, map[string]any{"id": old.ID, "state": state})
+		return
+	}
+	if n, err := s.db.CountMessages(ctx, id, req.FromSession, time.Now().Add(-time.Hour)); err == nil && n >= messageMax {
+		http.Error(w, fmt.Sprintf("this session already sent it %d messages within the hour; stop here and let the operator decide (set_status)", n), http.StatusTooManyRequests)
+		return
+	}
 	mid, err := s.db.InsertMessage(ctx, model.Message{
-		SessionID: id, FromSession: req.FromSession, FromRef: ref, FromHost: host, Text: redact.String(text),
+		SessionID: id, FromSession: req.FromSession, FromRef: ref, FromHost: host, Text: redact.String(text), UID: req.UID,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -151,17 +171,17 @@ func (s *Server) handleAPIMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 // messageSender establishes who a message is from — the name of the
-// sending machine ("" = this one) and the sender's ref for the header —
-// or refuses it (403): the sender must be the target's parent or child, or
-// the two must be the global orchestrator and a project's orchestrator.
+// sending machine ("" = this one) and the sender's ref for the header — or
+// refuses it (403). Any session may write to any other (0021); what is
+// checked is that the sender is who the header will say.
 //
 // A local call (loopback token): the sender is a session of this
 // collector, so its row decides everything; nothing but the session id is
 // taken from the request. Through the hub: the machine is the device the
-// hub authenticated; a parent must be recorded on the target as living on
-// that device, a child is confirmed with that device through the hub. The
-// ref's number is the one thing taken from the body there (the target
-// can't know another machine's numbering); its letter is the hub's.
+// hub authenticated, and that device must have the session — recorded here
+// for the target's own parent, else asked through the hub. The ref's
+// number is the one thing taken from the body there (the target can't know
+// another machine's numbering); its letter is the hub's.
 func (s *Server) messageSender(r *http.Request, target model.Session, req messageReq) (host, ref string, code int, err error) {
 	ctx := r.Context()
 	from := req.FromSession
@@ -175,9 +195,6 @@ func (s *Server) messageSender(r *http.Request, target model.Session, req messag
 		}
 		if !ok {
 			return "", "", http.StatusForbidden, fmt.Errorf("from_session is not a session of this machine")
-		}
-		if target.Parent != from && sx.Parent != target.SessionID && !orchestratorPair(sx.Role, target.Role) {
-			return "", "", http.StatusForbidden, fmt.Errorf("the sender is neither this session's parent nor its child")
 		}
 		ref = hubcfg.WithLetter([]model.Session{sx})[0].Ref()
 		if ref == "" {
@@ -195,24 +212,23 @@ func (s *Server) messageSender(r *http.Request, target model.Session, req messag
 	if !peerLetter.MatchString(letter) {
 		letter = ""
 	}
-	if target.Parent == from {
-		// The parent's machine was recorded with it (start_session /
-		// adopt_session write the device id, else the letter).
-		if target.ParentHost == "" || target.ParentHost != devID && (letter == "" || !strings.EqualFold(target.ParentHost, letter)) {
-			return "", "", http.StatusForbidden, fmt.Errorf("this session's parent is not a session of the sending device")
-		}
-	} else {
-		// A child, or the other half of an orchestrator pair: both are
-		// facts of the sender's row, which lives on the sending device —
-		// ask it, through the hub, rather than believe the request.
+	// The parent's machine was recorded with it (start_session /
+	// adopt_session write the device id, else the letter).
+	known := target.Parent == from && target.ParentHost != "" &&
+		(target.ParentHost == devID || letter != "" && strings.EqualFold(target.ParentHost, letter))
+	if !known {
 		cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		parent, role, err := s.senderOnPeer(cctx, devID, from)
+		found, err := s.senderOnPeer(cctx, devID, from)
 		cancel()
 		if err != nil {
-			return "", "", http.StatusForbidden, fmt.Errorf("can't confirm with the sending device that the sender is this session's child (this machine needs peer access to it on the hub): %v", err)
+			code := http.StatusForbidden
+			if store.Unreachable(err) {
+				code = http.StatusServiceUnavailable // worth another try
+			}
+			return "", "", code, fmt.Errorf("can't confirm with the sending device that it has the sending session (this machine needs peer access to it on the hub): %v", err)
 		}
-		if parent != target.SessionID && !orchestratorPair(role, target.Role) {
-			return "", "", http.StatusForbidden, fmt.Errorf("the sender is neither this session's parent nor its child")
+		if !found {
+			return "", "", http.StatusForbidden, fmt.Errorf("the sending device has no such session")
 		}
 	}
 	if name == "" {
@@ -260,46 +276,42 @@ func cleanName(n string) string {
 	return n
 }
 
-// orchestratorPair reports whether two roles may message each other
-// without being parent and child: the global orchestrator hands a request
-// to a project's orchestrator, and that one answers it
-// (docs/decisions/0009-orchestrator.md §10).
-func orchestratorPair(a, b string) bool {
-	return a == model.RoleOrchestrator && b == model.RoleProjectOrchestrator ||
-		a == model.RoleProjectOrchestrator && b == model.RoleOrchestrator
-}
-
 // hubSenderOf asks the device deviceID, through the hub and with this
-// machine's own device token, for the parent and the role of its session
-// id (Server.senderOnPeer): "" and "" when it has no such session. The hub
-// lets that through only while this machine has peer access.
-func hubSenderOf(ctx context.Context, deviceID, id string) (parent, role string, err error) {
+// machine's own device token, whether it has the session id
+// (Server.senderOnPeer). The hub lets that through only while this machine
+// has peer access.
+func hubSenderOf(ctx context.Context, deviceID, id string) (bool, error) {
 	cfg, err := hubcfg.Load()
 	if err != nil {
-		return "", "", err
+		return false, err
 	}
 	st := store.NewHubPeer(strings.TrimRight(cfg.URL, "/")+"/api/d/"+url.PathEscape(deviceID), cfg.Token)
 	for _, archived := range []bool{false, true} {
 		ss, err := st.ListSessions(ctx, archived)
 		if err != nil {
-			return "", "", err
+			return false, err
 		}
 		for _, x := range ss {
 			if x.SessionID == id {
-				return x.Parent, x.Role, nil
+				return true, nil
 			}
 		}
 	}
-	return "", "", nil
+	return false, nil
 }
 
-// messageText is what claude reads: the collector's header line, a blank
-// line, the sender's text.
+// messageText is what claude reads: the collector's header line, how to
+// answer, a blank line, the sender's text. An outside sender reads the
+// session's reply itself.
 func messageText(m model.Message) string {
 	if model.SenderOfParent(m.FromSession) != "" { // ccdash mcp --sender (sendermcp.go)
 		return model.SenderMessageHeader(m.FromRef) + "\n\n" + m.Text
 	}
-	return model.MessageHeader(m.FromHost, m.FromRef) + "\n\n" + m.Text
+	to := m.FromRef
+	if !refNumber.MatchString(to) {
+		to = m.FromSession
+	}
+	return model.MessageHeader(m.FromHost, m.FromRef) + "\n" + model.MessageReplyLine(to) + "\n\n" + m.Text
 }
 
 // messageLoop delivers what is queued, whenever the sessions allow it.

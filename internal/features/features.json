@@ -653,6 +653,8 @@
     "POST /api/sessions/{id}/children-seen",
     "GET /api/sessions/{id}/brief",
     "POST /api/sessions/{id}/message",
+    "POST /api/sessions/{id}/mail",
+    "POST /api/outbox",
     "GET /api/peers"
    ],
    "platforms": {
@@ -668,7 +670,7 @@
     "android": "childGroup"
    },
    "notes": {
-    "tui": "tree, children window and role badge; no brief / message view, roles through `ccdash role`"
+    "tui": "tree, children window and role badge; no brief / message view nor 未配達 mark, roles through `ccdash role`"
    },
    "e2e": {
     "core": [
@@ -677,7 +679,8 @@
     ],
     "mcp": [
      "TestFlowStartSessionChild",
-     "TestFlowTellStoppedChild"
+     "TestFlowTellStoppedChild",
+     "TestFlowTellAcrossHosts"
     ],
     "tui": [
      "TestTUIChildren"

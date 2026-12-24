@@ -756,6 +756,16 @@ start_session / my_sessions / tell_session for the sessions it starts
 			if fleet != nil {
 				srv = srv.WithFleet(fleet)
 			}
+			if fleet == nil && !rf.wantsRemote() {
+				// Joined after this server started: found on a later call.
+				srv = srv.WithRejoin(func() (*mcpserver.Fleet, string) {
+					hc, err := hubcfg.Load()
+					if err != nil {
+						return nil, ""
+					}
+					return mcpserver.NewFleet(hc.URL, hc.Token), hc.URL
+				})
+			}
 			if agent == model.AgentCodex {
 				tag, _ := strconv.Atoi(os.Getenv("CCDASH_WRAPPER_PID"))
 				srv = srv.WithCodex(tag)

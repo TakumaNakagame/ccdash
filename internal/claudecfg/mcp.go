@@ -34,3 +34,19 @@ func AddMCPServer(path, name, command string, args []string) (bool, error) {
 	servers[name] = want
 	return true, save(path, cfg)
 }
+
+// HasMCPServer reports whether the config at path has a user-scope server
+// called name. A file that exists but can't be read counts as having one:
+// the caller would otherwise act on a guess.
+func HasMCPServer(path, name string) bool {
+	cfg, err := load(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	servers, _ := cfg["mcpServers"].(map[string]any)
+	_, ok := servers[name]
+	return ok
+}

@@ -142,6 +142,7 @@ Layers: **C** collector + DB (hooks, API), **M** `ccdash mcp`, **H** hub + tunne
 | P0-6 | `tell_session` to a stopped child resumes it with the `[ccdash 伝言]` message | `TestFlowTellStoppedChild` | ✓ | ✓ | | – | – | |
 | P0-7 | through the hub: start, approval on the board, decide, type, unread, seen | `TestFlowThroughHub` | ✓ | | ✓ | – | – | |
 | P1-1 | two machines on one hub: peer access, `list_sessions` covers both hosts | `TestFlowMultiHost` | ✓ | ✓ | ✓ | – | – | |
+| P1-1b | two machines: sessions that aren't parent and child write to each other and answer by ref; a message to a machine that is off waits and arrives once | `TestFlowTellAcrossHosts` | ✓ | ✓ | ✓ | – | – | |
 | P1-2 | AskUserQuestion answered from the screen card | web: question card | ✓ | | ✓ | ✓ | – | |
 | P1-3 | tasks: MCP ↔ portal | web: task list | ✓ | | ✓ | ✓ | – | |
 | P1-4 | scheduled restart when idle; hosted sessions resume | web: restart mark (scheduled, opened and cancelled, never run: the collector is shared); restart now — the cut session goes on once, a lost dialog needs you, `claude -p` helpers aren't reopened (`restart_test.go`) | ✓ | | ✓ | ✓ | – | |

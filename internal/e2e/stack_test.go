@@ -311,6 +311,7 @@ type session struct {
 	WaitNote        string `json:"wait_note"`
 	Unseen          bool   `json:"unseen"`
 	PendingCount    int    `json:"pending_count"`
+	Undelivered     int    `json:"undelivered"`
 	Archived        bool   `json:"archived"`
 }
 
