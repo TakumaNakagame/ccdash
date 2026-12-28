@@ -79,6 +79,9 @@ type ptyEntry struct {
 	tag   int // hook tag handed to the child; see ptyTagBase
 	// agent is model.Session.Agent of what runs here; set before Start.
 	agent string
+	// unsent is called when a Codex composer kept a text ccdash sent Enter
+	// for, twice (codexsend.go); set with agent.
+	unsent func(text string)
 	// project / origin / projectDone: the project the spawn joins and who
 	// started it (applyPTYProjects); guarded by Server.ptyMu.
 	project     string

@@ -112,6 +112,23 @@ Codex のセッションでは、統括の役割・ログインし直し・接�
 - `codex_tui` の、ほかの会話へ書き込む道具（`send_message_to_thread`・`create_thread`・`fork_thread`）は、`hook.sh` が PreToolUse で拒否する。`hooks.json` の中身は変わらないので、信頼のやり直しは要らない
 - Codex しか無い機械でも、ccdash を更新すると次の起動で `hook.sh` が新しくなる（`hookcfg.CodexStale`）
 
+## Enter で送られないことがある（2026-12-28、kameneko の報告）
+
+ポータルから送った 1 行が Codex の入力欄に残り、Enter が改行になっていた。Codex は、素早く続けて届いた文字とその直後の Enter を貼り付けとみなし、その Enter を改行にする。ccdash は 1 行の文を生のまま書き、120 ms 待って Enter を送っていたので、この判定に当たった。本物の Codex 0.179.0 と手元の偽 API で、それぞれ 3 回ずつ確かめた。
+
+| 送り方 | Enter までの間 | 結果 |
+|---|---|---|
+| 生の文字（短い文・日本語・長い英文・`/model …`） | 0 ms・120 ms | 0/3 送られた |
+| 生の文字 | 300 ms 以上 | 3/3 送られた |
+| bracketed paste | 0〜1000 ms のどれでも | 3/3 送られた（`/model` も効く） |
+
+直し方（`typeInto`、`internal/server/codexsend.go`）:
+
+- Codex には、文をいつも bracketed paste で送る。Web・Android・TUI・伝言・外部の送り手は、どれも `POST /pty/{key}/input` か `typeInto` を通るので、直すのは collector だけで済む
+- Enter の 0.7 秒後に画面を読み、入力欄にまだ文が残っていて（`codex.ComposerHolds`）確認の画面が出ていなければ、Enter をもう一度送る
+- その 1.5 秒後もまだ残っていれば、セッションを要対応（`未送信: <文の頭>`）にする。次の依頼で消える
+- `fakecodex` も同じ癖（打った文字から 200 ms 以内の Enter は改行）を持つので、e2e の C4 が元の不具合を再現する
+
 ## まだ確かめていないこと
 
 - 本物のモデルが `set_status` の決まりを守るか

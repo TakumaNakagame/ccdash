@@ -361,6 +361,9 @@ func (s *Server) spawnPTY(req ptyStartReq) (string, int, int, error) {
 	entry := newPTYEntry(sess, "", req.Cols, req.Rows)
 	entry.tag = tag
 	entry.agent = agent
+	if agent == model.AgentCodex {
+		entry.unsent = func(text string) { s.flagUnsent(entry, text) }
+	}
 	entry.project = strings.TrimSpace(req.Project)
 	entry.origin = req.Origin
 	entry.parent, entry.parentHost = req.Parent, req.ParentHost
@@ -546,10 +549,17 @@ func (s *Server) handlePTYInput(w http.ResponseWriter, r *http.Request, id strin
 // keys raw, then text (a bracketed paste when it spans lines or paste is
 // set), then Enter when submit. False when the child is gone. The one
 // input path: POST /pty/{key}/input and the message inbox (message.go).
+// Codex always gets the text as a paste, and its screen is checked after
+// the Enter (codexsend.go).
 func (e *ptyEntry) typeInto(keys, text string, paste, submit bool) bool {
 	f := e.sess.Pty()
 	if f == nil || !e.sess.Alive() {
 		return false
+	}
+	codexSend := e.agent == model.AgentCodex && text != ""
+	typed := text // as given; text becomes the bytes written
+	if codexSend {
+		paste = true
 	}
 	if keys != "" {
 		_, _ = f.Write([]byte(keys))
@@ -568,6 +578,9 @@ func (e *ptyEntry) typeInto(keys, text string, paste, submit bool) bool {
 			time.Sleep(120 * time.Millisecond)
 		}
 		_, _ = f.Write([]byte("\r"))
+		if codexSend {
+			go e.confirmSent(typed)
+		}
 	}
 	return true
 }

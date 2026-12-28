@@ -11,6 +11,9 @@
 //     would approve
 //   - runs the MCP server given with -c mcp_servers.ccdash=…, passing only
 //     the environment variables its env_vars names
+//   - takes an Enter that comes within burstWindow of typed (not pasted)
+//     characters for a new line, as Codex takes a quick burst of keys for a
+//     paste, and shows the draft left in its composer
 //
 // The prompt's lines starting with "@" are steps:
 //
@@ -46,7 +49,7 @@ type fake struct {
 	mcpExe                      string
 	mcpEnv                      []string
 	started, resumed            bool
-	in                          chan string // "\r<typed text>" for Enter, else one key
+	in                          chan string // "\r<typed text>" for Enter, "\n<draft>" for a kept draft, else one key
 	said                        []string
 }
 
@@ -117,6 +120,11 @@ func main() {
 		f.draw("", "› Ask Codex to do anything", "", "  "+f.model+" default · "+f.cwd, "  ← for agents · ? for shortcuts")
 		m, ok := <-f.in
 		for ok && !strings.HasPrefix(m, "\r") {
+			if d, held := strings.CutPrefix(m, "\n"); held {
+				lines := strings.Split(d, "\n")
+				lines[0] = "› " + lines[0]
+				f.draw(append(append([]string{""}, lines...), "", "  "+f.model+" default · "+f.cwd)...)
+			}
 			m, ok = <-f.in
 		}
 		if !ok {
@@ -129,6 +137,10 @@ func main() {
 	}
 }
 
+// burstWindow: an Enter this soon after a typed character is a new line,
+// not a send (real Codex: about 120 ms still failed, 300 ms sent).
+const burstWindow = 200 * time.Millisecond
+
 // read turns the terminal's bytes into Enter presses carrying what was typed
 // before them; a bracketed paste keeps its newlines.
 func (f *fake) read() {
@@ -136,6 +148,7 @@ func (f *fake) read() {
 	br := bufio.NewReader(os.Stdin)
 	var buf strings.Builder
 	pasting := false
+	var typedAt time.Time // the last character typed outside a paste
 	for {
 		c, _, err := br.ReadRune()
 		if err != nil || c == 0x03 || c == 0x04 {
@@ -155,11 +168,17 @@ func (f *fake) read() {
 				}
 			}
 			pasting = seq.String() == "[200~"
+		case c == '\r' && !pasting && time.Since(typedAt) < burstWindow:
+			buf.WriteRune('\n')
+			f.in <- "\n" + buf.String()
 		case c == '\r' && !pasting:
-			f.in <- "\r" + buf.String()
+			f.in <- "\r" + strings.TrimRight(buf.String(), "\n")
 			buf.Reset()
 		default:
 			buf.WriteRune(c)
+			if !pasting {
+				typedAt = time.Now()
+			}
 		}
 	}
 }

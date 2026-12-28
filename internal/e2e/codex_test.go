@@ -89,6 +89,27 @@ func TestFlowCodexSession(t *testing.T) {
 	})
 }
 
+// C4: one line typed from a client goes to Codex as a paste, so its Enter
+// sends it. Codex took a quick burst of keys and Enter for a paste and kept
+// the text in its composer (2026-12-28); fakecodex does the same.
+func TestFlowCodexEnter(t *testing.T) {
+	t.Parallel()
+	s := newStack(t)
+	s.ccdash("install-hooks", "--codex")
+	id := s.sessionOfPTY(s.start(map[string]any{"agent": "codex", "prompt": "hi\n@say ready"}))
+	s.waitPrompt(id)
+	for _, text := range []string{"one line", "B1460への連絡はもうしなくていいよ"} {
+		s.input(id, map[string]any{"text": text, "submit": true})
+		eventually(t, 15*time.Second, "codex answers "+text, func() bool {
+			return strings.Contains(s.transcriptText(id), "ok: "+text)
+		})
+		s.waitPrompt(id)
+	}
+	if r, _ := s.sessionByID(id); strings.HasPrefix(r.AttentionReason, "未送信") {
+		t.Errorf("flagged as not sent: %q", r.AttentionReason)
+	}
+}
+
 // waitPrompt waits for Codex's empty prompt on the session's screen.
 func (s *stack) waitPrompt(key string) {
 	s.t.Helper()

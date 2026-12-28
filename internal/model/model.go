@@ -699,3 +699,8 @@ func InkOn(bg string) string {
 	}
 	return "#ffffff"
 }
+
+// UnsentReason heads the attention reason of a Codex session whose composer
+// still held a text ccdash typed and sent Enter for, twice
+// (internal/server/codexsend.go): "未送信: <the text's start>".
+const UnsentReason = "未送信"

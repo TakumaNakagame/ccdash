@@ -341,7 +341,8 @@
    "e2e": {
     "core": [
      "TestFlowCodexSession",
-     "TestFlowCodexUnknownDialog"
+     "TestFlowCodexUnknownDialog",
+     "TestFlowCodexEnter"
     ],
     "mcp": [
      "TestFlowCodexFromClaude"
