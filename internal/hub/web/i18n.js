@@ -66,6 +66,7 @@ const EN = {
   "作業中": "Working",
   "未確認": "Unseen",
   "回答待ち": "Awaiting answer",
+  "未送信": "Not sent",
   "作業待ち": "Awaiting action",
   "報告": "Report",
   "自動で続行": "Continuing",

@@ -132,6 +132,61 @@ func ComposerEmpty(rows []string) bool {
 
 const composerHint = "› Ask Codex to do anything"
 
+// ComposerHolds reports that text still sits in Codex's composer: typed, but
+// not sent. The composer is the "› " row right under its frame's top edge
+// (a rule, or a shaded blank line) and the rows after it up to the bottom
+// edge; a sent prompt goes into the history above, also as "› ", but never
+// right under an edge. Whitespace is ignored, since Codex wraps a long draft,
+// and only the start of text's first line is compared.
+func ComposerHolds(rows []string, text string) bool {
+	want := []rune(squash(firstLine(text)))
+	if len(want) == 0 {
+		return false
+	}
+	if len(want) > holdCompare {
+		want = want[:holdCompare]
+	}
+	for i := len(rows) - 1; i >= 1; i-- {
+		if !strings.HasPrefix(rows[i], "› ") || !isEdge(rows[i-1]) {
+			continue
+		}
+		if strings.TrimSpace(rows[i]) == composerHint {
+			return false // the empty composer's placeholder
+		}
+		draft := strings.TrimPrefix(rows[i], "› ")
+		j := i + 1
+		for ; j < len(rows) && !isEdge(rows[j]); j++ {
+			draft += rows[j]
+		}
+		// Only the status line and the key hints come after the composer;
+		// more than that is the history, with the composer hidden (a dialog).
+		after := 0
+		for _, r := range rows[min(j+1, len(rows)):] {
+			if strings.TrimSpace(r) != "" {
+				after++
+			}
+		}
+		return after <= 3 && strings.Contains(squash(draft), string(want))
+	}
+	return false
+}
+
+// holdCompare is how many runes of the draft ComposerHolds compares.
+const holdCompare = 24
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	return s
+}
+
+// squash drops every space, so a draft Codex wrapped compares whole.
+func squash(s string) string {
+	return strings.Join(strings.Fields(s), "")
+}
+
 func isEdge(s string) bool {
 	s = strings.TrimSpace(s)
 	return s == "" || len(s) >= 10*len("─") && strings.Trim(s, "─") == ""

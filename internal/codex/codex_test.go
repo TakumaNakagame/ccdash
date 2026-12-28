@@ -128,3 +128,33 @@ func TestScan(t *testing.T) {
 		t.Errorf("no Codex here: %v, %v", got, err)
 	}
 }
+
+// Screens as x/vt drew them (v0.179.0, 120 columns): a draft Codex took as a
+// paste, so the Enter after it only began a new line (the bug of
+// 2026-12-28), and the same session once a prompt went.
+func TestComposerHolds(t *testing.T) {
+	hint := "  GPT-6.3-Astra high · ~/work/w"
+	held := []string{"  >_ OpenAI Codex (v0.179.0)", "", rule, "› B1460への連絡はもうしなくていいよ", "aaa", "", rule, hint}
+	shaded := []string{"  >_ OpenAI Codex (v0.179.0)", "", "", "› please summarize what you did so far", "in one line", "", hint, "  ← for agents"}
+	sent := []string{"", "› hello there", "", "• mock reply 0", "", "  Worked for <1s • 11:56 AM", "", rule, "› Ask Codex to do anything", rule, hint + " · hello there", "  ← for agents · ? for shortcuts"}
+	behindDialog := []string{"", "› B1460への連絡はもうしなくていいよ", "", "  Would you like to run the following command?", "  $ touch /tmp/x", "› 1. Yes, proceed (y)", "  2. No (esc)", "  Press enter to confirm or esc to cancel", "", ""}
+	for _, c := range []struct {
+		name string
+		rows []string
+		text string
+		want bool
+	}{
+		{"held", held, "B1460への連絡はもうしなくていいよ", true},
+		{"held, text with its newline", held, "B1460への連絡はもうしなくていいよ\naaa", true},
+		{"held, another text", held, "something else", false},
+		{"wrapped draft", shaded, "please summarize what you did so far in one line", true},
+		{"sent", sent, "hello there", false},
+		{"placeholder", sent, "Ask Codex", false},
+		{"history behind a dialog", behindDialog, "B1460への連絡はもうしなくていいよ", false},
+		{"empty text", held, "  ", false},
+	} {
+		if got := ComposerHolds(c.rows, c.text); got != c.want {
+			t.Errorf("%s: ComposerHolds = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

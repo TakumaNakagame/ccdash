@@ -8,6 +8,7 @@ var en = map[string]string{
 	// Labels stored or sent in Japanese (model.WaitLabel, attention
 	// reasons, internal/tasks labels, restart waits).
 	"回答待ち": "Awaiting answer",
+	"未送信":  "Not sent",
 	// attention reasons for Claude Code's login (server/login.go)
 	"ログイン切れ": "Login expired",
 	"ログインし直しました: 続きを送ってください": "Logged in again: send the next prompt",
