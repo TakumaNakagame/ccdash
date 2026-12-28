@@ -466,6 +466,10 @@ function route() {
     history.replaceState(history.state, "", sessionLinkHash(d, s, "", sessionHome));
     noteOutsideView(d, s);
   }
+  // The page in use stays (keepPage): a session-list chat address opens on
+  // the 統括 page while that is the one in use.
+  const kept = keepPage(location.hash, sessionHome);
+  if (kept) history.replaceState(history.state, "", kept);
   cleanup.forEach((f) => { try { f(); } catch {} });
   cleanup = [];
   const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
@@ -538,7 +542,11 @@ function parentHash() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts[0] === "grid") return beforeGrid || "#/";
   if (parts[0] === "s" || parts[0] === "inbox") return "#/";
-  if (parts[0] === "o") return parts[2] ? "#/o" : "#/";
+  if (parts[0] === "o") {
+    const o = orchParts(parts);
+    if (o.sub) return o.key ? `#/o/${parts[1]}/p/${parts[3]}` : `#/o/${parts[1]}/${parts[2]}`;
+    return o.sid || o.key ? "#/o" : "#/";
+  }
   if (parts[0] !== "d" || !parts[1]) return "";
   const dev = `#/d/${parts[1]}`;
   if (parts[2] === "s" && parts[3] && parts[4] === "diff") return `${dev}/s/${parts[3]}`;
@@ -3114,8 +3122,8 @@ async function termRoute(id, { sid, key }) {
   const name = await deviceName(id);
   const ptys = (await dev(id).get("/pty/").catch(() => [])) || [];
   const k = key || sid;
-  const chatHref = sid ? `#/d/${id}/s/${encodeURIComponent(sid)}` : `#/d/${id}/p/${encodeURIComponent(key)}`;
-  crumbs({ text: T("ホーム"), href: "#/" }, { text: name, href: `#/d/${id}` }, { text: T("ターミナル") });
+  const chatHref = chatHashOf(id, { sid, key });
+  crumbs({ text: T("ホーム"), href: "#/" }, { text: name, href: hostHashOf(id) }, { text: T("ターミナル") });
   if (!ptys.some((p) => p.key === k && p.alive)) {
     toast(T("このセッションは ccdash 上で動いていません"));
     location.replace(chatHref);
@@ -3739,6 +3747,14 @@ function noteSessionHome(first) {
   sessionHome = home;
   try { localStorage.setItem(sessionHomeKey, home); } catch {}
 }
+
+// chatHashOf: a chat's address (sub: "term" / "diff") on the page in use.
+function chatHashOf(id, { sid, key }, sub = "") {
+  const raw = (sid ? `#/d/${id}/s/${encodeURIComponent(sid)}` : `#/d/${id}/p/${encodeURIComponent(key)}`) + (sub ? "/" + sub : "");
+  return keepPage(raw, sessionHome) || raw;
+}
+// hostHashOf: where a host's link (a crumb, after 終了) leads on the page in use.
+const hostHashOf = (id) => sessionHome === "o" ? "#/o" : `#/d/${id}`;
 
 // linkView: a link that names a View (?view=) opens in it; one that doesn't
 // keeps the View that is picked.
@@ -5567,8 +5583,8 @@ async function diffPage(id, sid) {
   const mount = mainMount;
   const name = await deviceName(id);
   const d = dev(id);
-  const chatHref = `#/d/${id}/s/${encodeURIComponent(sid)}`;
-  crumbs({ text: T("ホーム"), href: "#/" }, { text: name, href: `#/d/${id}` }, { text: T("差分"), href: chatHref });
+  const chatHref = chatHashOf(id, { sid });
+  crumbs({ text: T("ホーム"), href: "#/" }, { text: name, href: hostHashOf(id) }, { text: T("差分"), href: chatHref });
   let notes = loadNotes(id, sid);
   const info = h("div", { class: "muted small" }, T("読み込み中…"));
   const filesEl = h("div", { class: "diff-files" });
@@ -6096,8 +6112,31 @@ function orchLinkTarget(href, base) {
     if (u.origin !== b.origin || u.pathname !== b.pathname) return "";
     hash = u.hash;
   }
-  const m = /^#\/d\/([^/]+)\/s\/([^/?#]+)\/?$/.exec(hash);
-  return m ? `#/o/${m[1]}/${m[2]}` : "";
+  return orchTwin(hash);
+}
+
+// orchTwin: the 統括 page's address of a session-list chat address — the
+// chat, its terminal and its diff, of a session (s/<sid>) or a fresh spawn
+// (p/<key>); "" for anything else (a host's list, another page).
+function orchTwin(hash) {
+  const m = /^#\/d\/([^/?#]+)\/(s|p)\/([^/?#]+)(?:\/(term|diff))?\/?$/.exec(String(hash || ""));
+  if (!m || (m[2] === "p" && m[4] === "diff")) return "";
+  return `#/o/${m[1]}/${m[2] === "p" ? "p/" : ""}${m[3]}${m[4] ? "/" + m[4] : ""}`;
+}
+
+// keepPage: the page in use stays. While this browser shows chats on the
+// 統括 page (home "o"), a session-list chat address — a button, a card, a
+// crumb, a bookmark, a new tab — opens on the 統括 page; only the pages that
+// pick one (the 統括 / セッション tabs, a host's list) switch. "" = as is.
+function keepPage(hash, home) {
+  return home === "o" ? orchTwin(hash) : "";
+}
+
+// orchParts reads #/o/<dev>/<sid>[/term|/diff] and #/o/<dev>/p/<key>[/term].
+function orchParts(parts) {
+  const id = parts[1] || "";
+  if (parts[2] === "p") return { id, key: parts[3] || "", sid: "", sub: parts[4] || "" };
+  return { id, sid: parts[2] || "", key: "", sub: parts[3] || "" };
 }
 
 // sessionLinkHash: where a link to a session lands once its device is
@@ -6142,7 +6181,10 @@ function closeOrchSplit() {
 // orchRoute: #/o (the rail; on a wide screen also the last orchestrator's
 // chat) and #/o/<dev>/<session> (that session's chat, any session).
 function orchRoute(parts) {
-  const id = parts[1] || "", sid = parts[2] || "";
+  const { id, sid, key, sub } = orchParts(parts);
+  // A chat's terminal / diff, or a fresh spawn: the session-list pages, in
+  // the 統括 page's place (the page in use stays — keepPage).
+  const page = () => sub === "term" ? termRoute(id, { sid, key }) : sub === "diff" && sid ? diffPage(id, sid) : chatPage(id, { sid, key, orch: true });
   if (wideQuery.matches) {
     if (!orchSplit) {
       closeSplit();
@@ -6159,9 +6201,10 @@ function orchRoute(parts) {
     mainMount = orchSplit.right;
     orchSplit.paint?.({ id, sid });
     crumbs({ text: T("ホーム"), href: "#/" }, { text: T("統括") });
+    if (id && key) return page();
     if (id && sid) {
       try { localStorage.setItem(orchLastKey, `${id}/${sid}`); } catch {}
-      return chatPage(id, { sid, orch: true });
+      return page();
     }
     orchSplit.right.append(h("div", { class: "empty split-empty" }, T("左の統括を選んでください")));
     return;
@@ -6169,9 +6212,10 @@ function orchRoute(parts) {
   closeOrchSplit();
   view.replaceChildren();
   mainMount = view;
+  if (id && key) return page();
   if (id && sid) {
     try { localStorage.setItem(orchLastKey, `${id}/${sid}`); } catch {}
-    return chatPage(id, { sid, orch: true });
+    return page();
   }
   crumbs({ text: T("ホーム"), href: "#/" }, { text: T("統括") });
   const box = h("div", { class: "page orch-rail-page" });
@@ -7243,7 +7287,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     allGroups = uniqueGroups(sessions, true).filter(Boolean);
     if (!sid && ptyKey) {
       const a = aliasOf(ptys, ptyKey);
-      if (a) { sid = a; if (!tile) history.replaceState(null, "", `#/d/${id}/s/${encodeURIComponent(sid)}`); }
+      if (a) { sid = a; if (!tile) history.replaceState(null, "", chatHashOf(id, { sid })); }
     }
     if (sid) {
       if (ptys.some((p) => p.key === sid && p.alive)) ptyKey = sid;
@@ -7310,7 +7354,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
     statusEl.className = "chip " + st;
     statusEl.hidden = !st;
     termBtn.hidden = !hosted;
-    termBtn.href = sid ? `#/d/${id}/s/${encodeURIComponent(sid)}/term` : `#/d/${id}/p/${encodeURIComponent(ptyKey)}/term`;
+    termBtn.href = chatHashOf(id, sid ? { sid } : { key: ptyKey }, "term");
     endBtn.hidden = !hosted;
     restartBtn.hidden = !hosted || !sid; // nothing to resume before the first prompt
     stopBtn.hidden = !(hosted && session?.status === "active");
@@ -7404,7 +7448,7 @@ function chatView(id, { sid, key, compact = false, decisionOnly = false, deviceN
       const n = g?.files?.length || 0;
       diffBtn.hidden = !g?.repo;
       diffBtn.textContent = n ? T("差分 {0}", n) : T("差分");
-      diffBtn.href = `#/d/${id}/s/${encodeURIComponent(sid)}/diff`;
+      diffBtn.href = chatHashOf(id, { sid }, "diff");
     }
 
     // subagents (every third poll: it reads a directory of transcripts)
@@ -7493,7 +7537,7 @@ function terminal(id, key, title, chatHref) {
     h("button", { class: "btn small danger", title: T("claude を終了してアーカイブする"), onclick: async () => {
       if (!confirm(END_CONFIRM)) return;
       closedByUs = true;
-      try { toast(await endAndArchive(dev(id), key)); location.hash = `#/d/${id}`; } catch (e) { toast(e.message); }
+      try { toast(await endAndArchive(dev(id), key)); location.hash = hostHashOf(id); } catch (e) { toast(e.message); }
     } }, T("終了")));
   const keys = h("div", { class: "keys" }, KEYS.map(([label, seq]) =>
     h("button", { class: "btn", onclick: () => { send(seq); term?.focus(); } }, label)));

@@ -112,3 +112,25 @@ func TestJumpKeepsView(t *testing.T) {
 		t.Errorf("after picking a View again: %v", got)
 	}
 }
+
+// The View changes only when it is picked (`v`): moving around, the tabs,
+// the help, a search, folding and the children window leave it alone.
+func TestKeysKeepView(t *testing.T) {
+	m := viewModel(t)
+	m.pickView("v1")
+	keys := []tea.KeyPressMsg{
+		{Code: 'j', Text: "j"}, {Code: 'k', Text: "k"}, {Code: tea.KeyTab}, {Code: tea.KeyTab, Mod: tea.ModShift},
+		{Code: 'l', Text: "l"}, {Code: 'h', Text: "h"},
+		{Code: '?', Text: "?"}, {Code: tea.KeyEscape},
+		{Code: '/', Text: "/"}, {Code: 'w', Text: "w"}, {Code: tea.KeyEscape},
+		{Code: 'z', Text: "z"}, {Code: 'Z', Text: "Z"}, {Code: tea.KeyEscape},
+		{Code: 'm', Text: "m"}, {Code: tea.KeyEscape},
+		{Code: 'v', Text: "v"}, {Code: tea.KeyEscape}, // the window opened and closed without a pick
+	}
+	for _, k := range keys {
+		m.handleKey(k)
+		if m.viewSel != "v1" {
+			t.Fatalf("after %q the View is %q", k.String(), m.viewSel)
+		}
+	}
+}
