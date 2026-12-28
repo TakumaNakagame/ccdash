@@ -19,7 +19,7 @@ const ROLE_ORCH = "orchestrator", ROLE_PROJECT_ORCH = "project_orchestrator";
 const isProjectOrch = (s) => s.role === ROLE_PROJECT_ORCH;
 const childGroup = () => "finished";
 const api = new Function("T", "ROLE_ORCH", "isProjectOrch", "childGroup",
-  src + "; return { railGroups, railSearch, orchLinkTarget, sessionLinkHash };")(T, ROLE_ORCH, isProjectOrch, childGroup);
+  src + "; return { railGroups, railSearch, orchLinkTarget, sessionLinkHash, orchTwin, keepPage, orchParts };")(T, ROLE_ORCH, isProjectOrch, childGroup);
 let bad = 0;
 const check = (why, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(why + "\n  got  " + JSON.stringify(got) + "\n  want " + JSON.stringify(want)); } };
 const now = new Date(2026, 11, 21, 18, 0, 0).getTime();
@@ -54,9 +54,25 @@ const base = "http://127.0.0.1:9124/#/o/local/abc";
 check("hash link", api.orchLinkTarget("#/d/local/s/x1", base), "#/o/local/x1");
 check("portal URL", api.orchLinkTarget("http://127.0.0.1:9124/#/d/A/s/x2", base), "#/o/A/x2");
 check("other site", api.orchLinkTarget("https://example.com/#/d/A/s/x2", base), "");
-check("diff", api.orchLinkTarget("#/d/local/s/x1/diff", base), "");
-check("terminal", api.orchLinkTarget("#/d/local/s/x1/term", base), "");
+// The page in use stays: a chat's terminal and diff, and a fresh spawn, too.
+check("diff", api.orchLinkTarget("#/d/local/s/x1/diff", base), "#/o/local/x1/diff");
+check("terminal", api.orchLinkTarget("#/d/local/s/x1/term", base), "#/o/local/x1/term");
+check("spawn", api.orchLinkTarget("#/d/local/p/pid-4", base), "#/o/local/p/pid-4");
+check("spawn terminal", api.orchLinkTarget("#/d/local/p/pid-4/term", base), "#/o/local/p/pid-4/term");
+check("spawn diff (none)", api.orchLinkTarget("#/d/local/p/pid-4/diff", base), "");
 check("host page", api.orchLinkTarget("#/d/local", base), "");
+check("session list", api.orchLinkTarget("#/s", base), "");
+// keepPage: only while the 統括 page is the one in use.
+check("keep on 統括", api.keepPage("#/d/A/s/x1/term", "o"), "#/o/A/x1/term");
+check("keep on the list", api.keepPage("#/d/A/s/x1/term", "d"), "");
+check("a tab switches", api.keepPage("#/s", "o"), "");
+check("a host's list switches", api.keepPage("#/d/A", "o"), "");
+check("already 統括", api.keepPage("#/o/A/x1", "o"), "");
+// orchParts reads every 統括 address.
+check("parts chat", api.orchParts(["o", "A", "x1"]), { id: "A", sid: "x1", key: "", sub: "" });
+check("parts term", api.orchParts(["o", "A", "x1", "term"]), { id: "A", sid: "x1", key: "", sub: "term" });
+check("parts spawn", api.orchParts(["o", "A", "p", "pid-4", "term"]), { id: "A", key: "pid-4", sid: "", sub: "term" });
+check("parts rail", api.orchParts(["o"]), { id: "", sid: "", key: "", sub: "" });
 // <hub>/s/<id> links (ccdash mcp's url) once the device is located.
 check("/s/ link on 統括", api.sessionLinkHash("local", "x1", "#/o/local/abc"), "#/o/local/x1");
 check("/s/ link on 統括 home", api.sessionLinkHash("local", "x1", "#/o"), "#/o/local/x1");
