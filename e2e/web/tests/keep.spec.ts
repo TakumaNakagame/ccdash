@@ -14,7 +14,8 @@ test("the 統括 page and the View stay through the terminal, a reload, other pa
   expect(r.ok()).toBeTruthy();
   const view: string = (await r.json()).id;
   const chat = `#/o/${dev}/${sid}`;
-  const at = (p: Page, hash: string) => expect(p).toHaveURL(new RegExp(`\\?view=${view}${hash.replace(/[/#]/g, "\\$&")}$`));
+  const re = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/#]/g, "\\$&");
+  const at = (p: Page, hash: string) => expect(p).toHaveURL(new RegExp(`${re(`?view=${view}${hash}`)}$`));
 
   await page.goto(`/${chat}`);
   await expect(page.locator(".chat-wrap").getByText("kept here").first()).toBeVisible();
